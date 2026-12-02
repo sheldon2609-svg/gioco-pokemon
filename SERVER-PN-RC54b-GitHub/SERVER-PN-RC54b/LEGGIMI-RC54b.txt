@@ -1,0 +1,14 @@
+POKENEXUS RC54b — Smeraldo, catture automatiche (collaudo)
+
+Installare sopra RC54 su entrambi i PC, a programma chiuso. Non cancellare i salvataggi.
+Trascinare lo ZIP originale souldew.zip su Sistema/IMPORTA-MOTORE-RC45.bat una sola volta: ora importa anche mGBA Libretro e la relativa licenza. Non esegue SoulDew. I binari non sono inclusi in questo aggiornamento. Conservare il file SOURCES.txt e le licenze.
+
+Relay: RC54b estende RC52 con un canale facoltativo per registrare incontri/esiti. Non cambia la versione del protocollo o il Randomizer. Caricare il contenuto estratto dell'archivio relay in SERVER-PN-RC54b su GitHub e conservare RC52. Su Render: Dockerfile Path = SERVER-PN-RC54b/Dockerfile; Docker Build Context Directory = SERVER-PN-RC54b. Nessun deploy effettuato da ChatGPT. Un nuovo deploy puo' cancellare le stanze sul piano gratuito.
+
+Creare UNA NUOVA stanza Smeraldo dopo il deploy. Usare entrambi Smeraldo inglese originale revisione 0 (header BPEE rev 0), randomizzato col medesimo file PNR. Il core mGBA Libretro legge direttamente EWRAM e IWRAM. Il vecchio motore resta per partite gia' avviate; non convertiamo save state tra motori. Le ROM e i salvataggi restano locali.
+
+Regole: erba normale e alta accorpate in un unico slot; acqua (Surf e pesca) nell'altro. Il limite viene rispettato dal registro relay e non impedisce fisicamente di usare le Pokeball. Incontro ordinario singolo: due campioni concordanti, terreno di battaglia, contatori, identita' avversario. Esito catturato: contatore e nuova identita' in squadra o box; fuga/sconfitta confermata: slot fallito. Se l'approvazione condivisa e' attiva, aspettare il compagno prima di catturare. Il registro conserva le regole gia' esistenti, compreso il reroll condiviso; l'automazione dei KO e dei legami attivi e' fuori da questo aggiornamento.
+
+Limiti: profilo inglese rev 0; altre lingue e ROM hack non verificate. Altri terreni (grotte, sabbia, interni) e lotte speciali non classificati. Un dato incoerente non consuma uno slot; una perdita prolungata della telemetria puo' lasciare un incontro senza esito. Non e' implementata la persistenza permanente delle stanze. Windows/core e ROM reali da collaudare. 347 test automatici in ambiente di prova, con campioni sintetici e due client HTTP; avvio server locale e importazione archivio verificati.
+
+Riferimenti tecnici: SoulDew 3.0.1 (GPL-3.0-or-later; https://github.com/souldewapp/souldew), mGBA (MPL-2.0), pret/pokeemerald (https://github.com/pret/pokeemerald). L'importazione conserva licenze e riferimenti ai sorgenti originali.
