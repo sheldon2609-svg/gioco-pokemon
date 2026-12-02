@@ -1,0 +1,5 @@
+Universal Pokemon Randomizer ZX 4.6.1 (unmodified user-supplied JAR).
+GPL-3.0; upstream source corresponding to release: https://github.com/Ajarmar/universal-pokemon-randomizer-zx/tree/v4.6.1
+Source archive: https://github.com/Ajarmar/universal-pokemon-randomizer-zx/archive/refs/tags/v4.6.1.zip
+Original release: https://github.com/Ajarmar/universal-pokemon-randomizer-zx/releases/tag/v4.6.1
+Only the original JAR was retained from the uploaded archive. No temporary game data or user settings copied.

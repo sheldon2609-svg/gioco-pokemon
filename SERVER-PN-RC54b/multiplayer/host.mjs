@@ -1,0 +1,6 @@
+import {createRelay,PORT} from './relay.mjs';
+import {networkInterfaces} from 'node:os';
+import {fileURLToPath} from 'node:url';
+const lan=process.argv.includes('--lan');const file=fileURLToPath(new URL('../multiplayer-data/rooms.json',import.meta.url));
+const online=process.argv.includes('--online');if(online&&lan)throw Error('Modalità LAN e online incompatibili');if(online&&!process.env.POKENEXUS_RELAY_KEY)throw Error('Imposta POKENEXUS_RELAY_KEY');const {server}=createRelay({file,accessKey:online?process.env.POKENEXUS_RELAY_KEY:null});server.on('error',e=>{console.error(e.message);process.exitCode=1;});
+server.listen(PORT,lan?'0.0.0.0':'127.0.0.1',()=>{console.log('PokéNexus Relay 1.0 RC12 · porta '+PORT);console.log(online?'Relay HTTPS: solo loopback, serve reverse proxy TLS configurato.':'Host sullo stesso PC: 127.0.0.1');if(lan){for(const entries of Object.values(networkInterfaces()))for(const n of entries||[])if(n.family==='IPv4'&&!n.internal&&(/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(n.address)))console.log('Indirizzo LAN: '+n.address);console.log('Solo rete privata fidata. Non aprire la porta su Internet.');}console.log('Lascia aperta la finestra. Le stanze vengono salvate in multiplayer-data.');});

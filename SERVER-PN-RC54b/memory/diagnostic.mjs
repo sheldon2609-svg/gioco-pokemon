@@ -1,0 +1,2 @@
+import fs from 'node:fs/promises';import {compatibility} from './compatibility.mjs';
+try{const file=process.argv[2];if(!file)throw Error('File mancante');const st=await fs.stat(file);if(!st.isFile()||st.size>512*1024*1024)throw Error('File non valido o troppo grande');console.log(JSON.stringify(compatibility(file,await fs.readFile(file)),null,2));}catch(e){console.error(e.message);process.exitCode=1;}
