@@ -1,0 +1,12 @@
+import {restoreLocked} from './restore.mjs';
+import {randomBytes} from 'node:crypto';
+export const CHECKPOINT_INTERVAL=60000;
+const expired=(pending,now)=>now-pending.time>(pending.kind==='manual'?120000:30000);
+const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+const fail=s=>{throw Object.assign(Error(s),{status:409});};
+const ready=(r,now)=>r.started&&r.players.length===r.capacity&&r.players.every(p=>p.checkpointReady===true&&p.last!==null&&now-p.last<8000&&p.ready);
+export function checkpointView(r){const c=r.checkpoints;if(!c)return {version:1,pending:null,history:[]};return {version:1,pending:c.pending?{id:c.pending.id,kind:c.pending.kind,time:c.pending.time,saved:Object.keys(c.pending.acks)}:null,history:c.history.map(({id,kind,time,acks})=>({id,kind,time,saved:Object.keys(acks)}))};}
+export function checkpointTick(r,p,data,now){p.checkpointReady=data.checkpointReady===true;p.checkpointAuto=data.checkpointAuto!==false;const c=r.checkpoints??={history:[],pending:null,last:now};let changed=false;if(c.pending&&expired(c.pending,now)){c.pending=null;c.last=now;changed=true;}if(!restoreLocked(r)&&!c.pending&&ready(r,now)&&r.players.every(x=>x.checkpointAuto!==false)&&now-c.last>=CHECKPOINT_INTERVAL){begin(r,'auto',now);changed=true;}return changed;}
+function begin(r,kind,now){const c=r.checkpoints??={history:[],pending:null,last:now};c.pending={id:randomBytes(16).toString('hex'),kind,time:now,acks:{}};c.last=now;}
+export function checkpointCommand(r,p,d,now){const c=r.checkpoints??={history:[],pending:null,last:now};if(d.command==='request'){if(restoreLocked(r))fail('Ripristino in corso');if(p.id!==r.host||!ready(r,now)||c.pending)fail('Servono tutti gli allenatori con la console integrata attiva e nessun checkpoint in corso');begin(r,'manual',now);return;}
+ if(d.command!=='ack'||!c.pending||d.id!==c.pending.id||expired(c.pending,now)||!p.ready||d.sha!==p.ready.sha||!digest(d.digest))fail('Checkpoint scaduto o non compatibile');const old=c.pending.acks[p.id];if(old&&old!==d.digest)fail('Checkpoint già confermato con altro stato');c.pending.acks[p.id]=d.digest;if(r.players.every(x=>c.pending.acks[x.id])){const item={...c.pending,soul:structuredClone(r.soul),events:structuredClone(r.events),seen:structuredClone(r.seen)};c.history.push(item);const auto=c.history.filter(x=>x.kind==='auto').slice(-10);const manual=c.history.filter(x=>x.kind==='manual').slice(-20);c.history=[...auto,...manual].sort((a,b)=>a.time-b.time);c.pending=null;c.last=now;}}
