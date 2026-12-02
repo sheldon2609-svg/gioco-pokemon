@@ -1,0 +1,9 @@
+POKÉNEXUS — aggiornamento del relay RC30 (solo persistenza)
+
+Il server conserva le stanze in rooms.json. Questa modifica scrive un file temporaneo univoco, sincronizza i dati su disco prima di sostituire l'archivio e corregge il salvataggio delle modifiche al tracker anche quando non arriva un evento di squadra accettato. Formato archivio e protocollo invariati: i client RC29 rimangono compatibili.
+
+Per Render, il gestore deve aggiornare il repository del server con i file di questo archivio. Per conservare le stanze dopo riavvii e deploy, occorre un disco persistente associato al servizio (se il piano lo consente), montato in /app/data e scrivibile dall'utente node del container. Impostare POKENEXUS_DATA_DIR=/app/data, mantenere la chiave POKENEXUS_RELAY_KEY già configurata e usare una sola istanza del relay. Non sostituire o divulgare la chiave. Prima di cambiare il disco, effettuare un backup dell'eventuale rooms.json esistente e ripristinarlo nel nuovo percorso a servizio fermo. Il disco non recupera stanze già perse. Un volume effimero non garantisce la persistenza.
+
+Verifica reale: creare una stanza di prova, conservare le credenziali locali, riavviare il servizio e verificare la riconnessione; ripetere dopo un deploy. Nessuna modifica remota è stata eseguita.
+
+Test automatici Node/Linux: 200/200 passati. Il salvataggio di emergenza degli emulatori nativi e il ripristino coordinato non sono stati implementati in questo aggiornamento. Non sostituire il client RC29: non necessita di modifiche per questo aggiornamento del relay.
