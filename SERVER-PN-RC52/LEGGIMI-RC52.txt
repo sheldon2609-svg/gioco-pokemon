@@ -1,0 +1,15 @@
+PokéNexus — Relay RC52 (estensione facoltativa tracker compagno DS)
+Base: relay RC36. Protocollo /v1 rc12, Dockerfile, porta, autenticazione,
+regole, seed, checkpoint e motore di randomizzazione invariati.
+Nuovo campo facoltativo partnerLive=1: squadra Gen V esclusivamente in lettura,
+legata al SHA della ROM personale verificata, con scadenza dopo 6 secondi.
+Il campo non alimenta il registro, il KO condiviso o la logica catture.
+I vecchi client possono continuare a connettersi. Per vedere entrambe le
+squadre DS occorre RC52 su entrambi i PC e questo relay.
+Conserva SERVER-PN-RC36 su GitHub e le variabili d'ambiente su Render.
+Carica il contenuto di questo ZIP in SERVER-PN-RC52 (Dockerfile nella radice).
+Render: Dockerfile Path = SERVER-PN-RC52/Dockerfile;
+Docker Build Context Directory = SERVER-PN-RC52.
+Non cambiare indirizzo, piano gratuito o chiavi. Il deploy può perdere stanze
+esistenti. Fallo quando nessuno sta giocando. In caso di problemi ripristina
+entrambi i percorsi SERVER-PN-RC36. Nessuna persistenza gratuita garantita.
