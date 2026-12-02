@@ -1,0 +1,1 @@
+Sostituire i file del repository relay, conservare le variabili d’ambiente e fare il deploy su Render. Entrambi i client devono essere RC36. Nessuna modifica alle chiavi o al Dockerfile. La persistenza delle stanze sul piano gratuito resta non garantita.
