@@ -3,7 +3,7 @@ const methods=new Set(['grass','tallGrass','water']);
 const fail=s=>{throw Object.assign(Error(s),{status:409});};
 const owns=(o,k)=>Object.hasOwn(o,k);
 export function cleanZone(z){return z&&Number.isInteger(z.id)&&z.id>=0&&z.id<255&&typeof z.name==='string'&&z.name.length<=60&&/^[\p{L}\p{N} ._'-]+$/u.test(z.name)?{id:z.id,name:z.name}:null;}
-export function cleanEncounter(x){if(!x||!/^([a-f0-9]{32})$/.test(x.id)||!Number.isInteger(x.species)||!((x.species>=1&&x.species<=251)||(x.species>=277&&x.species<=411))||!Number.isInteger(x.level)||x.level<1||x.level>100||!types.has(x.primary))return null;return {id:x.id,species:x.species,level:x.level,primary:x.primary,kind:x.kind==='starter'?'starter':'wild',zone:cleanZone(x.zone)};}
+export function cleanEncounter(x){if(!x||!/^([a-f0-9]{32})$/.test(x.id)||!Number.isInteger(x.species)||!((x.species>=1&&x.species<=251)||(x.species>=277&&x.species<=411))||!Number.isInteger(x.level)||x.level<1||x.level>100||!types.has(x.primary))return null;return {id:x.id,species:x.species,level:x.level,primary:x.primary,secondary:types.has(x.secondary)&&x.secondary!==x.primary?x.secondary:null,kind:x.kind==='starter'?'starter':'wild',zone:cleanZone(x.zone)};}
 function state(r){return r.soul.manualTracker??={pending:{},seen:{},pairs:[],routes:{},blocked:{},revision:0};}
 export function manualView(r){const s=state(r),rules=r.config.rules,players=r.players,mons=players.map(p=>s.pending[p.id]).filter(Boolean),used=new Set(s.pairs.flatMap(pair=>Object.values(pair.members).map(m=>m.species)));const reasons=[];
  if(rules.duplicates&&mons.some(m=>used.has(m.species)))reasons.push('Specie già registrata');
@@ -11,7 +11,7 @@ export function manualView(r){const s=state(r),rules=r.config.rules,players=r.pl
  if(rules.typeClause&&new Set(mons.map(m=>m.primary)).size!==mons.length)reasons.push('Stesso tipo primario');
  if(new Set(mons.map(m=>m.kind)).size>1)reasons.push('Starter e selvatici non formano una coppia');
  const full=players.length===r.capacity&&mons.length===r.capacity,blocked=Object.keys(s.blocked).length>0;
- return {version:2,pending:s.pending,active:s.active||{},finished:s.finished||{},zones:s.zones||{},zone:s.captureZone||s.zones?.[r.host]||null,pairs:s.pairs,routes:s.routes,activeRoute:s.activeRoute??null,revision:s.revision,blocked:s.blocked,status:reasons.length||blocked?'invalid':full?'valid':'waiting',reasons:reasons.length?reasons:blocked?['Attesa dei nuovi incontri']:[],};}
+ return {version:3,pending:s.pending,active:s.active||{},finished:s.finished||{},zones:s.zones||{},zone:s.captureZone||s.zones?.[r.host]||null,pairs:s.pairs,routes:s.routes,activeRoute:s.activeRoute??null,revision:s.revision,blocked:s.blocked,status:reasons.length||blocked?'invalid':full?'valid':'waiting',reasons:reasons.length?reasons:blocked?['Attesa dei nuovi incontri']:[],};}
 export function observeManual(r,p,value){const m=cleanEncounter(value);if(!m)return false;const s=state(r);if(s.seen[p.id]===m.id)return false;s.seen[p.id]=m.id;s.pending[p.id]=m;delete s.blocked[p.id];s.revision++;
  const v=manualView(r);if(m.kind!=='starter'&&r.config.rules.sharedReroll&&r.players.length===r.capacity&&r.players.every(x=>s.pending[x.id])&&v.reasons.some(x=>x!=='Attesa dei nuovi incontri')&&!Object.keys(s.blocked).length){for(const x of r.players)s.blocked[x.id]=true;}
  return true;}
