@@ -1,10 +1,11 @@
+import {obtainedSet,reconcileSpecies} from './manual-species.mjs';
 // FIX 11: preserve encounter identities independently of the live cursor.
 const validId=x=>typeof x==='string'&&/^[a-f0-9]{16}$/.test(x);
 const fail=s=>{throw Object.assign(Error(s),{status:409});};
 const queue=s=>s.waitingPairs??=[];
 const full=(r,m)=>r.players.length===r.capacity&&r.players.every(p=>m[p.id]);
 export function pairReasons(r,s,members){
- const mons=Object.values(members),rules=r.config.rules,used=new Set(s.pairs.filter(p=>p.result==='caught').flatMap(p=>Object.values(p.members).map(m=>m.species))),reasons=[];
+ const mons=Object.values(members),rules=r.config.rules,used=obtainedSet(s),reasons=[];
  if(rules.duplicates&&mons.some(m=>used.has(m.species)))reasons.push('Specie già registrata');
  if(rules.sharedReroll&&new Set(mons.map(m=>m.species)).size!==mons.length)reasons.push('Stessa specie nella coppia');
  if(rules.typeClause&&new Set(mons.map(m=>m.primary)).size!==mons.length)reasons.push('Stesso tipo primario');
@@ -28,6 +29,7 @@ function finish(r,s,q,now,result='caught',method=null){
  const zone=q.members[r.host]?.zone||null;
  if(method!==null){if(!r.config.rules.onePerRoute||!zone||!['grass','tallGrass','water'].includes(method)||result==='skipped')fail('Metodo di cattura non valido');const k='z:'+zone.id,row=s.routes[k]??={name:zone.name,grass:false,tallGrass:false,water:false};row[method]=true;s.activeRoute=zone.name;}
  s.pairs.push({id:q.id,result,at:now,members:structuredClone(q.members),finished:structuredClone(q.finished||{}),zone,method});
+ reconcileSpecies(s);
  const i=queue(s).indexOf(q);if(i>=0)queue(s).splice(i,1);
  s.revision++;
 }
