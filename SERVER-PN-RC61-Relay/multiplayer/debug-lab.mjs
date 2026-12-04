@@ -24,7 +24,7 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
   const v=r.samples[p.id];observeManualState(r,p,{active:v.active,ended:v.ended,zone:v.zone,team:v.team},now());
  }
  function view(r,p){
-  const stamp=now();return {lab:{code:r.code,host:r.host,me:p.id,capacity:2,config:r.config,started:true,manualTrackerSupported:5,
+  const stamp=now();return {lab:{code:r.code,host:r.host,me:p.id,capacity:2,config:r.config,started:true,manualTrackerSupported:6,
    players:r.players.map(x=>({id:x.id,name:x.name,online:stamp-x.last<8000,manualConnected:stamp-x.last<8000})),
    manualTracker:manualView(r,stamp),sample:r.samples[p.id],zones,expiresAfterMinutes:Math.round(ttl/60000)}};
  }
@@ -67,7 +67,7 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
    r.config.rules=Object.fromEntries(Object.keys(defaults).map(k=>[k,d.rules[k]]));return view(r,p);
   }
   if(a==='tracker'){
-   if(!isObj(d.command)||!['confirm','confirmWaiting','repairLink','method'].includes(d.command.action))fail('Comando tracker non valido');
+   if(!isObj(d.command)||!['confirm','confirmWaiting','repairLink','method','skip'].includes(d.command.action))fail('Comando tracker non valido');
    manualCommand(r,p,d.command,now());return view(r,p);
   }
   if(a==='wild'||a==='starter'){
@@ -76,7 +76,7 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
   }else if(a==='catch'||a==='choose'||a==='flee'||a==='ko'){
    if(!v.active)fail('Nessun incontro in corso');
    if(v.active.kind==='starter'&&a!=='choose'||v.active.kind==='wild'&&a==='choose')fail('Esito non valido per questo incontro');
-   const result={catch:'caught',choose:'selected',flee:'fled',ko:'lost'}[a];
+   const result={catch:'caught',choose:'selected',flee:'fled',ko:'ko'}[a];
    const captured=a==='catch'||a==='choose';
    if(captured&&v.team.length>=6&&v.box.length>=60)fail('Box di prova pieno');
    const m=captured?individual(v.active):null;

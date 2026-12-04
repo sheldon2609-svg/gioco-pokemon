@@ -4,7 +4,7 @@ const fail=s=>{throw Object.assign(Error(s),{status:409});};
 const queue=s=>s.waitingPairs??=[];
 const full=(r,m)=>r.players.length===r.capacity&&r.players.every(p=>m[p.id]);
 export function pairReasons(r,s,members){
- const mons=Object.values(members),rules=r.config.rules,used=new Set(s.pairs.flatMap(p=>Object.values(p.members).map(m=>m.species))),reasons=[];
+ const mons=Object.values(members),rules=r.config.rules,used=new Set(s.pairs.filter(p=>p.result==='caught').flatMap(p=>Object.values(p.members).map(m=>m.species))),reasons=[];
  if(rules.duplicates&&mons.some(m=>used.has(m.species)))reasons.push('Specie già registrata');
  if(rules.sharedReroll&&new Set(mons.map(m=>m.species)).size!==mons.length)reasons.push('Stessa specie nella coppia');
  if(rules.typeClause&&new Set(mons.map(m=>m.primary)).size!==mons.length)reasons.push('Stesso tipo primario');
@@ -12,21 +12,27 @@ export function pairReasons(r,s,members){
  return reasons;
 }
 const complete=(r,q)=>full(r,q.members)&&r.players.every(p=>validId(q.members[p.id].identity)&&['caught','selected'].includes(q.finished[p.id]));
-const reset=s=>{s.pending={};s.finished={};s.blocked={};s.revision++;};
-function finish(r,s,q,now,result='caught'){
+export const terminal=v=>['caught','selected','ko','fled','lost'].includes(v);
+export const failed=v=>['ko','fled','lost'].includes(v);
+const done=(r,q)=>full(r,q.members)&&r.players.every(p=>terminal(q.finished[p.id]));
+const reset=s=>{s.pending={};s.finished={};s.blocked={};s.skipRequested=false;s.rerollEligible={};s.revision++;};
+function finish(r,s,q,now,result='caught',method=null){
  if(s.pairs.length>=2000)fail('Registro pieno');
- s.pairs.push({id:q.id,result,at:now,members:structuredClone(q.members)});
+ const zone=q.members[r.host]?.zone||null;
+ if(method!==null){if(!r.config.rules.onePerRoute||!zone||!['grass','tallGrass','water'].includes(method)||result==='skipped')fail('Metodo di cattura non valido');const k='z:'+zone.id,row=s.routes[k]??={name:zone.name,grass:false,tallGrass:false,water:false};row[method]=true;s.activeRoute=zone.name;}
+ s.pairs.push({id:q.id,result,at:now,members:structuredClone(q.members),finished:structuredClone(q.finished||{}),zone,method});
  const i=queue(s).indexOf(q);if(i>=0)queue(s).splice(i,1);
  s.revision++;
 }
 function auto(r,s,q,now){
+ if(done(r,q)&&Object.values(q.members).every(m=>m.kind==='wild')&&(q.skip||pairReasons(r,s,q.members).length)&&!Object.values(q.finished).some(v=>v==='caught')){finish(r,s,q,now,'skipped');return true;}
  if(complete(r,q)&&Object.values(q.members).every(m=>m.kind==='starter')&&!pairReasons(r,s,q.members).length){finish(r,s,q,now);return true;}
  return false;
 }
 export function archiveReady(r,s,now,force=false){
- if(!full(r,s.pending)||!Object.values(s.finished||{}).some(v=>['caught','selected'].includes(v)))return false;
- const q={id:s.revision,members:structuredClone(s.pending),finished:structuredClone(s.finished||{}),at:now};
- if(!force&&!complete(r,q))return false;
+ if(!full(r,s.pending)||!Object.values(s.finished||{}).some(terminal))return false;
+ const q={id:s.revision,members:structuredClone(s.pending),finished:structuredClone(s.finished||{}),at:now,skip:Object.values(s.pending).every(m=>m.kind==='wild')&&(Object.keys(s.blocked||{}).length>0||pairReasons(r,s,s.pending).length>0)};
+ if(!force&&!complete(r,q)&&(!done(r,q)||Object.values(q.members).some(m=>m.kind==='starter')))return false;
  if(r.players.some(p=>validId(q.members[p.id].identity)&&[...s.pairs,...queue(s)].some(x=>x.members[p.id]?.identity===q.members[p.id].identity)))return false;
  if(queue(s).length>=2000)return false;
  queue(s).push(q);reset(s);auto(r,s,q,now);return true;
@@ -41,14 +47,20 @@ export function updateArchived(r,s,id,end,result,key,now){
  return auto(r,s,q,now)||changed;
 }
 export function waitingView(r,s){
- return queue(s).map(q=>({...q,ready:complete(r,q),reasons:pairReasons(r,s,q.members)}));
+ return queue(s).map(q=>({...q,ready:complete(r,q)&&!q.skip,readyLost:done(r,q)&&Object.values(q.finished).some(failed)&&!q.skip,readySkip:done(r,q)&&!!(q.skip||pairReasons(r,s,q.members).length)&&Object.values(q.members).every(m=>m.kind==='wild'),reasons:pairReasons(r,s,q.members)}));
 }
 export function provisionalPairs(s){return queue(s).map(q=>({id:q.id,result:'pending',members:q.members}));}
 export function confirmWaiting(r,s,d,now){
  const q=queue(s).find(q=>q.id===d.pairId);
- if(!q||pairReasons(r,s,q.members).length||!r.players.every(p=>p.last!==null&&now-p.last<8000))fail('Coppia in sospeso non confermabile');
- const result=d.result??'caught';if(!['caught','lost'].includes(result)||result==='caught'&&!complete(r,q)||result==='lost'&&!r.players.every(p=>q.finished[p.id]))fail('Esito della coppia non confermabile');
- finish(r,s,q,now,result);
+ if(!q||!r.players.every(p=>p.last!==null&&now-p.last<8000))fail('Coppia in sospeso non confermabile');
+ const result=d.result??'caught',invalid=q.skip||pairReasons(r,s,q.members).length>0;
+ if(!['caught','lost','skipped'].includes(result)||result==='caught'&&(invalid||!complete(r,q))||result==='lost'&&(invalid||!done(r,q)||!Object.values(q.finished).some(failed))||result==='skipped'&&(!invalid||!done(r,q)||Object.values(q.members).some(m=>m.kind!=='wild')))fail('Esito della coppia non confermabile');
+ finish(r,s,q,now,result,result==='skipped'?null:d.method??null);
+}
+export function skipLive(r,s,now){
+ if(!full(r,s.pending)||Object.values(s.pending).some(m=>m.kind!=='wild')||(!Object.keys(s.blocked||{}).length&&!pairReasons(r,s,s.pending).length))fail('Skip consentito soltanto per coppie incompatibili');
+ if(!r.players.every(p=>terminal(s.finished?.[p.id]))){s.skipRequested=true;for(const p of r.players)s.blocked[p.id]=true;s.revision++;return;}
+ const q={id:s.revision,members:structuredClone(s.pending),finished:structuredClone(s.finished||{}),skip:true};finish(r,s,q,now,'skipped');reset(s);
 }
 export function repairLink(r,s,d,now){
  if(!d.members||!r.players.every(p=>p.manualConnected===true&&p.last!==null&&now-p.last<8000))fail('Squadre non sincronizzate');
