@@ -9,7 +9,7 @@ export function pairReasons(r,s,members){
  if(rules.duplicates&&mons.some(m=>used.has(m.species)))reasons.push('Specie già registrata');
  if(rules.sharedReroll&&new Set(mons.map(m=>m.species)).size!==mons.length)reasons.push('Stessa specie nella coppia');
  if(rules.typeClause&&new Set(mons.map(m=>m.primary)).size!==mons.length)reasons.push('Stesso tipo primario');
- if(new Set(mons.map(m=>m.kind)).size>1)reasons.push('Starter e selvatici non formano una coppia');
+ if(new Set(mons.map(m=>m.kind)).size>1)reasons.push('Categorie di incontro diverse');
  return reasons;
 }
 const complete=(r,q)=>full(r,q.members)&&r.players.every(p=>validId(q.members[p.id]?.identity)&&['caught','selected'].includes(q.finished[p.id]));
@@ -27,9 +27,11 @@ function finish(r,s,q,now,result='caught',method=null){
  const zone=q.members[r.host]?.zone||Object.values(q.members).find(m=>m.zone)?.zone||null;
  const consumes=result==='caught'||(r.fixedRules&&result==='lost');
  const wild=Object.values(q.members).every(m=>m.kind==='wild');
+ if(q.specialKind&&method!==null)fail('Gli incontri speciali non consumano i metodi del percorso');
  if(r.fixedRules&&consumes&&wild&&zone&&!method)fail('Scegli il metodo di cattura');
  if(result==='caught'&&s.pairs.length>=2000)fail('Registro pieno');
  if(consumes&&method!==null){if(!r.config.rules.onePerRoute||!zone||!['grass','tallGrass','water'].includes(method))fail('Metodo di cattura non valido');const k='z:'+zone.id,row=s.routes[k]??={name:zone.name,grass:false,tallGrass:false,water:false};if(r.fixedRules&&row[method])fail('Tentativo già consumato in questa zona');row[method]=true;s.activeRoute=zone.name;}
+ if(q.specialKind&&result!=='skipped'){const attempts=s.specialAttempts??=[];if(attempts.length>=2000)fail('Registro speciale pieno');attempts.push({id:q.id,kind:q.specialKind,result,zone,at:now});}
  if(result!=='caught'){rememberDiscard(s,q);const i=queue(s).indexOf(q);if(i>=0)queue(s).splice(i,1);s.revision++;return;}
  s.pairs.push({id:q.id,result,at:now,members:structuredClone(q.members),finished:structuredClone(q.finished||{}),zone,method});
  reconcileSpecies(s);
@@ -65,14 +67,14 @@ export function updateArchived(r,s,id,end,result,key,now){
  return auto(r,s,q,now)||changed;
 }
 export function waitingView(r,s){
- return queue(s).map(q=>({...q,ready:complete(r,q)&&!q.skip&&!Object.values(q.finished).some(failed),readyLost:!!(r.fixedRules&&(done(r,q)||q.singleFailure)&&!q.skip&&Object.values(q.finished).some(failed)),readySkip:done(r,q)&&!!(q.skip||(!r.fixedRules&&pairReasons(r,s,q.members).length))&&Object.values(q.members).every(m=>m.kind==='wild'),reasons:pairReasons(r,s,q.members)}));
+ return queue(s).map(q=>({...q,ready:complete(r,q)&&!q.skip&&!Object.values(q.finished).some(failed),readyLost:!!(r.fixedRules&&(done(r,q)||q.singleFailure)&&!q.skip&&Object.values(q.finished).some(failed)),readySkip:done(r,q)&&!!(q.skip||(q.specialKind&&pairReasons(r,s,q.members).length)||(!r.fixedRules&&pairReasons(r,s,q.members).length))&&(!!q.specialKind||Object.values(q.members).every(m=>m.kind==='wild')),reasons:pairReasons(r,s,q.members)}));
 }
 export function provisionalPairs(s){return queue(s).filter(q=>!q.captureFailed&&!q.singleFailure).map(q=>({id:q.id,result:'pending',members:q.members}));}
 export function confirmWaiting(r,s,d,now){
  const q=queue(s).find(q=>q.id===d.pairId);
  if(!q||!r.players.every(p=>p.last!==null&&now-p.last<8000))fail('Coppia in sospeso non confermabile');
  const result=d.result==='lost'&&!r.fixedRules?'skipped':d.result??'caught',invalid=q.skip||pairReasons(r,s,q.members).length>0||Object.values(q.finished).some(failed);
- if(!['caught','lost','skipped'].includes(result)||result==='caught'&&(invalid||!complete(r,q))||result==='lost'&&(!r.fixedRules||q.skip||!(done(r,q)||q.singleFailure)||!Object.values(q.finished).some(failed))||result==='skipped'&&(!(r.fixedRules?q.skip:invalid)||!done(r,q)||Object.values(q.members).some(m=>m.kind!=='wild')))fail('Esito della coppia non confermabile');
+ if(!['caught','lost','skipped'].includes(result)||result==='caught'&&(invalid||!complete(r,q))||result==='lost'&&(!r.fixedRules||q.skip||!(done(r,q)||q.singleFailure)||!Object.values(q.finished).some(failed))||result==='skipped'&&(!(r.fixedRules?(q.skip||!!q.specialKind&&invalid):invalid)||!done(r,q)||(!q.specialKind&&Object.values(q.members).some(m=>m.kind!=='wild'))))fail('Esito della coppia non confermabile');
  finish(r,s,q,now,result,result==='skipped'?null:d.method??null);
 }
 export function skipLive(r,s,now){
@@ -86,7 +88,7 @@ export function repairLink(r,s,d,now){
  for(const p of r.players){
   const key=d.members[p.id],m=s.teams?.[p.id]?.find(m=>m.identity===key);
   if(!validId(key)||!m)fail('Pokémon non presente nella squadra');
-  if(discardedIdentity(s,p.id,key)||[...s.pairs,...queue(s),{members:s.pending}].some(q=>q.members[p.id]?.identity===key))fail('Pokémon già associato a una coppia');
+  if(discardedIdentity(s,p.id,key)||(s.specialPending?.[p.id]||[]).some(e=>e.identity===key)||[...s.pairs,...queue(s),{members:s.pending}].some(q=>q.members[p.id]?.identity===key))fail('Pokémon già associato a una coppia');
   members[p.id]={...m,kind:'wild',level:null,zone:null};
  }
  if(pairReasons(r,s,members).length)fail(pairReasons(r,s,members).join(' · '));

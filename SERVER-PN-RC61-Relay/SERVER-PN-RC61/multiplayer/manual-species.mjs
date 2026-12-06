@@ -28,7 +28,7 @@ export function reconcileSpecies(s){
    if(draft){delete drafts[k];changed=true;}
   }
  }
- for(const members of [s.pending,...(s.waitingPairs||[]).map(q=>q.members)])for(const [id,m] of Object.entries(members||{})){
+ for(const members of [s.pending,...(s.waitingPairs||[]).map(q=>q.members),...Object.entries(s.specialPending||{}).flatMap(([id,items])=>items.map(m=>({[id]:m})))])for(const [id,m] of Object.entries(members||{})){
   const k=key(id,m);if(!k)continue;keep.add(k);
   const latest=current(id,m);if(!latest)continue;
   let draft=drafts[k];if(!draft){draft=drafts[k]={species:[],latest:null};changed=true;}

@@ -6,7 +6,7 @@ const hex=n=>randomBytes(n).toString('hex');
 const fail=(s,status=409)=>{throw Object.assign(Error(s),{status});};
 const zones=[{id:1,name:'Percorso 101'},{id:2,name:'Percorso 102'},{id:3,name:'Bosco Petalo'},{id:4,name:'Grotta Pietrosa'},{id:5,name:'Petalipoli'},{id:6,name:'Percorso 104'},{id:7,name:'Percorso 103'}];
 const defaults=fixedRules();
-const fresh=()=>({team:[],box:[],active:null,ended:null,zone:{...zones[0]}});
+const fresh=()=>({team:[],box:[],eggs:[],specialEvents:[],active:null,ended:null,zone:{...zones[0]}});
 const isObj=x=>x&&typeof x==='object'&&!Array.isArray(x);
 const mon=(x,zone,kind='wild')=>{
  const m=cleanEncounter({id:hex(16),species:x?.species,primary:x?.primary,secondary:x?.secondary,level:5,kind,zone});
@@ -22,10 +22,10 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
   return {id:hex(8),token:hex(32),name:name.trim(),last:now(),manualConnected:true};
  }
  function feed(r,p){
-  const v=r.samples[p.id];observeManualState(r,p,{active:v.active,ended:v.ended,zone:v.zone,team:v.team},now());
+  const v=r.samples[p.id];observeManualState(r,p,{active:v.active?.kind==='static'?null:v.active,ended:v.ended?.kind==='static'?null:v.ended,zone:v.zone,team:v.team,specialEvents:v.specialEvents,eggs:v.eggs.length},now());
  }
  function view(r,p){
-  const stamp=now();return {lab:{code:r.code,host:r.host,me:p.id,capacity:2,config:r.config,started:true,manualTrackerSupported:9,fixedRules:true,
+  const stamp=now();return {lab:{code:r.code,host:r.host,me:p.id,capacity:2,config:r.config,started:true,manualTrackerSupported:10,fixedRules:true,
    players:r.players.map(x=>({id:x.id,name:x.name,online:stamp-x.last<8000,manualConnected:stamp-x.last<8000})),
    manualTracker:manualView(r,stamp),sample:r.samples[p.id],zones,expiresAfterMinutes:Math.round(ttl/60000)}};
  }
@@ -64,21 +64,25 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
   }
   if(a==='rules')fail('Regolamento SoulLink fisso');
   if(a==='tracker'){
-   if(!isObj(d.command)||!['confirm','confirmWaiting','repairLink','method','skip'].includes(d.command.action))fail('Comando tracker non valido');
+   if(!isObj(d.command)||!['confirm','confirmWaiting','repairLink','method','skip','markStatic'].includes(d.command.action))fail('Comando tracker non valido');
    manualCommand(r,p,d.command,now());return view(r,p);
   }
-  if(a==='wild'||a==='starter'){
+  if(a==='gift'||a==='eggReceive'||a==='eggHatch'){
+   if(v.active)fail('Concludi prima l’incontro in corso');
+   if(a==='eggReceive'){if(v.team.length+v.eggs.length>=6)fail('Squadra piena');v.eggs.push({identity:hex(8),zone:v.zone});}
+   else{const kind=a==='gift'?'gift':'egg',enc=mon(d.mon,v.zone,kind);let m=individual(enc);if(a==='eggHatch'){if(!v.eggs.length)fail('Nessun uovo');const egg=v.eggs[0];enc.zone=egg.zone;m.identity=egg.identity;v.eggs.shift();}if(v.team.length+v.eggs.length>=6&&v.box.length>=60)fail('Box di prova pieno');(v.team.length+v.eggs.length<6?v.team:v.box).push(m);v.specialEvents.push({...enc,result:'caught',identity:m.identity});}
+  }else if(a==='wild'||a==='starter'||a==='static'){
    if(v.active&&(a!=='starter'||v.active.kind!=='starter'))fail('Concludi prima l’incontro in corso');
-   v.active=mon(d.mon,v.zone,a);v.ended=null;
+   v.active=mon(d.mon,v.zone,a);v.ended=null;if(a==='static')v.specialEvents.push({...v.active,result:'active'});
   }else if(a==='catch'||a==='choose'||a==='flee'||a==='ko'){
    if(!v.active)fail('Nessun incontro in corso');
-   if(v.active.kind==='starter'&&a!=='choose'||v.active.kind==='wild'&&a==='choose')fail('Esito non valido per questo incontro');
+   if(v.active.kind==='starter'&&a!=='choose'||v.active.kind!=='starter'&&a==='choose')fail('Esito non valido per questo incontro');
    const result={catch:'caught',choose:'selected',flee:'fled',ko:'ko'}[a];
    const captured=a==='catch'||a==='choose';
-   if(captured&&v.team.length>=6&&v.box.length>=60)fail('Box di prova pieno');
+   if(captured&&v.team.length+v.eggs.length>=6&&v.box.length>=60)fail('Box di prova pieno');
    const m=captured?individual(v.active):null;
-   if(m)(v.team.length<6?v.team:v.box).push(m);
-   v.ended={...v.active,result,...(m?{identity:m.identity}:{})};v.active=null;
+   if(m)(v.team.length+v.eggs.length<6?v.team:v.box).push(m);
+   v.ended={...v.active,result,...(m?{identity:m.identity}:{})};if(v.active.kind==='static')v.specialEvents=v.specialEvents.map(e=>e.id===v.ended.id?v.ended:e);v.active=null;
   }else if(a==='trainer'){
    if(v.active)fail('Concludi prima l’incontro in corso');
    v.ended=null;
@@ -87,7 +91,7 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
    const zone=zones.find(x=>x.id===d.zoneId);if(!zone)fail('Zona di prova non valida');v.zone={...zone};
   }else if(a==='add'){
    if(v.active)fail('Concludi prima l’incontro in corso');
-   if(v.team.length>=6)fail('Squadra piena');
+   if(v.team.length+v.eggs.length>=6)fail('Squadra piena');
    v.team.push(individual(mon(d.mon,v.zone)));
   }else if(a==='faint'||a==='heal'){
    const m=v.team.find(x=>x.identity===d.identity);if(!m)fail('Pokémon non presente');
@@ -97,9 +101,9 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
    const from=a==='withdraw'?v.box:v.team,to=a==='withdraw'?v.team:v.box;
    const i=from.findIndex(x=>x.identity===d.identity);if(i<0)fail('Pokémon non presente');
    if(a==='evolve'){const m=mon(d.mon,v.zone);from[i]={...from[i],species:m.species,primary:m.primary,secondary:m.secondary};}
-   else{if(to.length>=(a==='withdraw'?6:60))fail('Destinazione piena');to.push(from.splice(i,1)[0]);}
+   else{if(to.length>=(a==='withdraw'?6-v.eggs.length:60))fail('Destinazione piena');to.push(from.splice(i,1)[0]);}
   }else fail('Comando laboratorio sconosciuto',400);
-  feed(r,p);return view(r,p);
+  v.specialEvents=v.specialEvents.slice(-256);feed(r,p);return view(r,p);
  }
  return execute;
 }
