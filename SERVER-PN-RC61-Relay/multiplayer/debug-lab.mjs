@@ -1,3 +1,4 @@
+import {levelCapView,setLevelCap} from './manual-level-cap.mjs';
 import {fixedRules} from './manual-rules.mjs';
 import {randomBytes} from 'node:crypto';
 import {cleanEncounter,manualView,observeManualState,manualCommand} from './manual-tracker.mjs';
@@ -25,7 +26,7 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
   const v=r.samples[p.id];observeManualState(r,p,{active:v.active?.kind==='static'?null:v.active,ended:v.ended?.kind==='static'?null:v.ended,zone:v.zone,team:v.team,specialEvents:v.specialEvents,eggs:v.eggs.length},now());
  }
  function view(r,p){
-  const stamp=now();return {lab:{code:r.code,host:r.host,me:p.id,capacity:2,config:r.config,started:true,manualTrackerSupported:12,fixedRules:true,
+  const stamp=now();return {lab:{code:r.code,host:r.host,me:p.id,capacity:2,config:r.config,started:true,levelCapManual:1,levelCap:levelCapView(r),manualTrackerSupported:12,fixedRules:true,
    players:r.players.map(x=>({id:x.id,name:x.name,online:stamp-x.last<8000,manualConnected:stamp-x.last<8000})),
    manualTracker:manualView(r,stamp),sample:r.samples[p.id],zones,expiresAfterMinutes:Math.round(ttl/60000)}};
  }
@@ -64,6 +65,7 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
   }
   if(a==='rules')fail('Regolamento SoulLink fisso');
   if(a==='tracker'){
+   if(d.command?.action==='levelCap'){setLevelCap(r,p,d.command,{lab:true});return view(r,p);}
    if(!isObj(d.command)||!['confirm','confirmWaiting','repairLink','method','skip','markStatic','loseLive'].includes(d.command.action))fail('Comando tracker non valido');
    manualCommand(r,p,d.command,now());return view(r,p);
   }

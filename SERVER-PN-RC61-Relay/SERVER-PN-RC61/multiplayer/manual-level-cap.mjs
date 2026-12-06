@@ -1,0 +1,19 @@
+// Level Cap A: room policy only. The actual EXP enforcement is a separate engine feature.
+const valid=n=>Number.isInteger(n)&&n>=1&&n<=100;
+const fail=(message,status=409)=>{throw Object.assign(Error(message),{status});};
+export function levelCapView(r){
+ const c=r.soul?.manualLevelCap;
+ return {enabled:c?.enabled===true&&valid(c.limit),limit:c?.enabled===true&&valid(c.limit)?c.limit:null,revision:Number.isSafeInteger(c?.revision)&&c.revision>=0?c.revision:0,enforcement:'display-only'};
+}
+export function setLevelCap(r,p,d,{lab=false}={}){
+ if(p.id!==r.host)fail('Solo l’host può modificare il Level Cap',403);
+ if(!r.fixedRules)fail('Crea una nuova stanza SoulLink per utilizzare il Level Cap');
+ if(r.checkpoints?.pending||['prepare','apply','review'].includes(r.checkpoints?.restore?.phase))fail('Attendi la conclusione del checkpoint o del ripristino');
+ const old=levelCapView(r);
+ if(d.revision!==old.revision)fail('Level Cap aggiornato: attendi la sincronizzazione e riprova');
+ if(typeof d.enabled!=='boolean'||(d.enabled?!valid(d.limit):d.limit!==null))fail('Inserisci un livello intero da 1 a 100',400);
+ if(!lab&&r.started&&d.enabled!==old.enabled)fail('Il Level Cap può essere attivato o disattivato soltanto prima della partita');
+ if(old.enabled===d.enabled&&old.limit===d.limit)return false;
+ (r.soul??={}).manualLevelCap={enabled:d.enabled,limit:d.limit,revision:old.revision+1};
+ return true;
+}
