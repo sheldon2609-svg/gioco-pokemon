@@ -34,6 +34,7 @@ function finish(r,s,q,now,result='caught',method=null){
  if(result==='caught'&&s.pairs.length>=2000)fail('Registro pieno');
  if(consumes&&method!==null){if(!r.config.rules.onePerRoute||!zone||!['grass','tallGrass','water'].includes(method))fail('Metodo di cattura non valido');const k='z:'+zone.id,row=s.routes[k]??={name:zone.name,grass:false,tallGrass:false,water:false};if(r.fixedRules&&row[method])fail('Tentativo già consumato in questa zona');row[method]=true;s.activeRoute=zone.name;}
  if(q.specialKind&&result!=='skipped'){const attempts=s.specialAttempts??=[];if(attempts.length>=2000)fail('Registro speciale pieno');attempts.push({id:q.id,kind:q.specialKind,result,zone,at:now});}
+ if(result==='lost'){const losses=s.lostAttempts??=[];losses.push({id:q.id,result:'lost',at:now,members:structuredClone(q.members),zone,method});if(losses.length>2000)losses.shift();}
  if(result!=='caught'){rememberDiscard(s,q);const i=queue(s).indexOf(q);if(i>=0)queue(s).splice(i,1);s.revision++;return;}
  s.pairs.push({id:q.id,result,at:now,members:structuredClone(q.members),finished:structuredClone(q.finished||{}),zone,method});
  reconcileSpecies(s);

@@ -13,7 +13,7 @@ const mon=(x,zone,kind='wild')=>{
  if(!m)fail('Specie o tipo di prova non valido');
  return m;
 };
-const individual=m=>({identity:hex(8),species:m.species,primary:m.primary,secondary:m.secondary,hp:20});
+const individual=m=>({identity:hex(8),species:m.species,primary:m.primary,secondary:m.secondary,hp:20,maxHp:20,level:m.level??5});
 export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
  const rooms=new Map();
  function prune(){for(const [code,r] of rooms)if(now()-r.touched>=ttl)rooms.delete(code);}
@@ -25,7 +25,7 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
   const v=r.samples[p.id];observeManualState(r,p,{active:v.active?.kind==='static'?null:v.active,ended:v.ended?.kind==='static'?null:v.ended,zone:v.zone,team:v.team,specialEvents:v.specialEvents,eggs:v.eggs.length},now());
  }
  function view(r,p){
-  const stamp=now();return {lab:{code:r.code,host:r.host,me:p.id,capacity:2,config:r.config,started:true,manualTrackerSupported:11,fixedRules:true,
+  const stamp=now();return {lab:{code:r.code,host:r.host,me:p.id,capacity:2,config:r.config,started:true,manualTrackerSupported:12,fixedRules:true,
    players:r.players.map(x=>({id:x.id,name:x.name,online:stamp-x.last<8000,manualConnected:stamp-x.last<8000})),
    manualTracker:manualView(r,stamp),sample:r.samples[p.id],zones,expiresAfterMinutes:Math.round(ttl/60000)}};
  }
@@ -93,9 +93,13 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
    if(v.active)fail('Concludi prima l’incontro in corso');
    if(v.team.length+v.eggs.length>=6)fail('Squadra piena');
    v.team.push(individual(mon(d.mon,v.zone)));
+  }else if(a==='stats'){
+   const m=v.team.find(x=>x.identity===d.identity);if(!m)fail('Pokémon non presente');
+   if(!Number.isInteger(d.level)||d.level<1||d.level>100||!Number.isInteger(d.maxHp)||d.maxHp<1||d.maxHp>65535||!Number.isInteger(d.hp)||d.hp<0||d.hp>d.maxHp)fail('Livello o PS non validi');
+   Object.assign(m,{level:d.level,hp:d.hp,maxHp:d.maxHp});
   }else if(a==='faint'||a==='heal'){
    const m=v.team.find(x=>x.identity===d.identity);if(!m)fail('Pokémon non presente');
-   m.hp=a==='faint'?0:20;
+   m.hp=a==='faint'?0:m.maxHp??20;
   }else if(a==='evolve'||a==='deposit'||a==='withdraw'){
    if(v.active)fail('Concludi prima l’incontro in corso');
    const from=a==='withdraw'?v.box:v.team,to=a==='withdraw'?v.team:v.box;
