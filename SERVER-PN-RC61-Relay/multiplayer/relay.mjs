@@ -1,3 +1,4 @@
+import {fixedRules} from './manual-rules.mjs';
 import {createDebugLab} from './debug-lab.mjs';
 import {manualView,observeManual,observeManualState,manualCommand} from './manual-tracker.mjs';
 import {recoveryCodec,MAX_CAPSULE} from './recovery-capsule.mjs';
@@ -70,11 +71,11 @@ export function createRelay({file=null,now=Date.now,maxRooms=64,accessKey=null,r
  function save(){if(!file)return;writeRooms(file,[...rooms.values()].map(r=>({...r,players:r.players.map(p=>({...p,last:null,snapshot:null,checkpointReady:false}))})));}
  function member(name){if(!str(name,24))fail('Inserisci un soprannome da 1 a 24 caratteri');const token=hex(32);return {token,p:{id:hex(8),auth:hash(token),name:name.trim(),ready:null,last:now(),snapshot:null}};}
  function visibleTeam(r,x){const t=liveTeams.get(r.code+':'+x.id);if(!t||restoreLocked(r)||x.last===null||now()-x.last>=8000||t.epoch!==(r.checkpoints?.restore?.id??null))return null;const age=Math.max(0,now()-t.at)+t.team.sampleAge;if(age>=PARTNER_LIVE_TTL)return null;return {version:1,age,party:t.team.party};}
- function view(r,p){return {partnerLive:1,manualTrackerSupported:8,...(r.manualTracker?{manualTracker:manualView(r,now())}:{}),...(r.recoveryRequired?{recoveryRequired:true}:{}),...(r.emeraldAuto===true?{emeraldAutoCaptures:1}:{}),code:r.code,configured:!r.pendingConfig,editableRules:r.editableRules===true,host:r.host,me:p.id,capacity:r.capacity,config:r.config,started:r.started,rom:independent(r)?p.ready?.sha??null:r.rom,...(independent(r)?{playerSeed:p.seed,baseRom:r.baseRom??null,...(strict(r)?{generationId:p.generationId??null}:{})}:{}),players:r.players.map(x=>({id:x.id,name:x.name,manualConnected:x.manualConnected===true&&x.last!==null&&now()-x.last<8000,online:x.last!==null&&now()-x.last<8000,ready:strict(r)?checked(r,x):!!x.ready,...(strict(r)?{checks:{engine:x.engineHash===r.config.engineHash,original:x.ready?.baseSha===r.baseRom,preset:checked(r,x),personal:checked(r,x)&&!r.players.some(y=>y!==x&&y.ready?.sha===x.ready.sha)}}:{}),romMatches:!!x.ready&&(independent(r)?x.ready.baseSha===r.baseRom:(!r.rom||x.ready.sha===r.rom)),snapshotAge:x.snapshot&&x.last!==null?Math.max(0,now()-x.last):null,snapshot:x.last!==null&&now()-x.last<8000?x.snapshot:null,teamLive:visibleTeam(r,x)})),events:r.events,soul:soulView(r,now(),p.id),checkpoints:{...checkpointView(r),restoreSupported:true,restore:restoreView(r,p)}};}
+ function view(r,p){return {partnerLive:1,manualTrackerSupported:9,fixedRules:r.fixedRules===true,...(r.manualTracker?{manualTracker:manualView(r,now())}:{}),...(r.recoveryRequired?{recoveryRequired:true}:{}),...(r.emeraldAuto===true?{emeraldAutoCaptures:1}:{}),code:r.code,configured:!r.pendingConfig,editableRules:r.editableRules===true,host:r.host,me:p.id,capacity:r.capacity,config:r.config,started:r.started,rom:independent(r)?p.ready?.sha??null:r.rom,...(independent(r)?{playerSeed:p.seed,baseRom:r.baseRom??null,...(strict(r)?{generationId:p.generationId??null}:{})}:{}),players:r.players.map(x=>({id:x.id,name:x.name,manualConnected:x.manualConnected===true&&x.last!==null&&now()-x.last<8000,online:x.last!==null&&now()-x.last<8000,ready:strict(r)?checked(r,x):!!x.ready,...(strict(r)?{checks:{engine:x.engineHash===r.config.engineHash,original:x.ready?.baseSha===r.baseRom,preset:checked(r,x),personal:checked(r,x)&&!r.players.some(y=>y!==x&&y.ready?.sha===x.ready.sha)}}:{}),romMatches:!!x.ready&&(independent(r)?x.ready.baseSha===r.baseRom:(!r.rom||x.ready.sha===r.rom)),snapshotAge:x.snapshot&&x.last!==null?Math.max(0,now()-x.last):null,snapshot:x.last!==null&&now()-x.last<8000?x.snapshot:null,teamLive:visibleTeam(r,x)})),events:r.events,soul:soulView(r,now(),p.id),checkpoints:{...checkpointView(r),restoreSupported:true,restore:restoreView(r,p)}};}
  function executeCore(op,d){
   if(!d||typeof d!=='object')fail('Richiesta non valida');
   if(op==='tracker'&&d.debugLab===1)return debugLab(d);
-  if(op==='ping')return {service:'pokenexus-relay',protocol:ROOM_PROTOCOL,manualTracker:8,checkpoints:1,lobbySetup:1,captureByTerrain:1,editableRules:1,partnerLive:1,emeraldAutoCaptures:1,...(recovery?{roomRecovery:1}:{})};
+  if(op==='ping')return {service:'pokenexus-relay',protocol:ROOM_PROTOCOL,manualTracker:9,checkpoints:1,lobbySetup:1,captureByTerrain:1,editableRules:1,partnerLive:1,emeraldAutoCaptures:1,...(recovery?{roomRecovery:1}:{})};
   if(op==='recover'){
    if(!recovery)fail('Recupero stanza non abilitato sul relay',409);
    if(rooms.has(d.code))fail('Stanza già presente: usa la riconnessione',409);
@@ -86,7 +87,7 @@ export function createRelay({file=null,now=Date.now,maxRooms=64,accessKey=null,r
    if(!int(d.capacity,2,4)||d.protocol!==ROOM_PROTOCOL||!digest(d.engineHash))fail('Configurazione lobby non valida');
    const rules=d.rules;if(!rules||!['sharedFaint','onePerRoute','duplicates','typeClause'].every(k=>typeof rules[k]==='boolean'))fail('Regole non valide');
    const {token,p}=member(d.name);let code;do{code=hex(6).toUpperCase();}while(rooms.has(code));
-   const r={code,host:p.id,capacity:d.capacity,pendingConfig:true,manualTracker:d.manualTracker===true,...(d.emeraldAuto===true&&d.manualTracker!==true?{emeraldAuto:true}:{}),editableRules:d.editableRules===true,config:{game:'Da configurare',engine:'zx',seedMode:'independent',protocol:ROOM_PROTOCOL,engineHash:d.engineHash,rules:d.editableRules===true?lobbyRules(rules):{...rules,duplicates:true,sharedReroll:true,onePerRoute:true,captureByTerrain:true,autoReroll:false}},started:false,rom:null,baseRom:null,players:[p],events:[],seen:[],soul:newSoul(),created:now()};
+   const r={code,host:p.id,capacity:d.capacity,pendingConfig:true,manualTracker:d.manualTracker===true,...(d.emeraldAuto===true&&d.manualTracker!==true?{emeraldAuto:true}:{}),fixedRules:d.manualTracker===true,editableRules:d.manualTracker!==true&&d.editableRules===true,config:{game:'Da configurare',engine:'zx',seedMode:'independent',protocol:ROOM_PROTOCOL,engineHash:d.engineHash,rules:d.manualTracker===true?fixedRules():d.editableRules===true?lobbyRules(rules):{...rules,duplicates:true,sharedReroll:true,onePerRoute:true,captureByTerrain:true,autoReroll:false}},started:false,rom:null,baseRom:null,players:[p],events:[],seen:[],soul:newSoul(),created:now()};
    p.engineHash=d.engineHash;assignSeed(r,p);rooms.set(code,r);save();return {token,room:view(r,p)};
   }
   if(op==='create'){if(rooms.size>=maxRooms)fail('Archivio pieno: chiudi una stanza',409);if(!int(d.capacity,2,4))fail('Servono 2–4 giocatori');const c=config(d.config?.seedMode==='independent'?{...d.config,seed:newSeed()}:d.config),{token,p}=member(d.name);let code;do{code=hex(6).toUpperCase();}while(rooms.has(code));const r={code,host:p.id,capacity:d.capacity,config:c,started:false,rom:null,players:[p],events:[],seen:[],soul:newSoul(),created:now()};if(independent(r)){r.baseRom=c.baseSha??null;p.seed=newSeed();if(strict(r))p.engineHash=c.engineHash;}rooms.set(code,r);save();return {token,room:view(r,p)};}
@@ -95,13 +96,13 @@ export function createRelay({file=null,now=Date.now,maxRooms=64,accessKey=null,r
   const p=typeof d.token==='string'&&/^[a-f0-9]{64}$/.test(d.token)&&r.players.find(x=>same(x.auth,hash(d.token)));if(!p)fail('Credenziali stanza non valide',403);
   if(op==='rules'){
    if(p.id!==r.host)fail('Solo l’host può modificare le regole',403);
-   if(!r.editableRules||!r.pendingConfig||r.started)fail('Regole bloccate: la preparazione della ROM è già iniziata',409);
+   if(r.fixedRules||!r.editableRules||!r.pendingConfig||r.started)fail('Regole bloccate: la preparazione della ROM è già iniziata',409);
    r.config.rules=lobbyRules(d.rules);p.last=now();save();return {room:view(r,p)};
   }
   if(op==='configure'){
    if(p.id!==r.host)fail('Solo l’host può configurare',403);
    if(!r.pendingConfig||r.started)fail('Configurazione già bloccata',409);
-   const c=config({...d.config,seed:newSeed(),rules:r.config.rules},r.editableRules===true);
+   const c=config({...d.config,seed:newSeed(),rules:r.fixedRules?fixedRules():r.config.rules},r.editableRules===true);
    if(c.protocol!==ROOM_PROTOCOL||c.engineHash!==r.config.engineHash)fail('Motore incompatibile');
    r.config=c;r.baseRom=c.baseSha;r.pendingConfig=false;p.last=now();save();return {room:view(r,p)};
   }
