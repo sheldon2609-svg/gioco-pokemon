@@ -25,7 +25,7 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
   const v=r.samples[p.id];observeManualState(r,p,{active:v.active?.kind==='static'?null:v.active,ended:v.ended?.kind==='static'?null:v.ended,zone:v.zone,team:v.team,specialEvents:v.specialEvents,eggs:v.eggs.length},now());
  }
  function view(r,p){
-  const stamp=now();return {lab:{code:r.code,host:r.host,me:p.id,capacity:2,config:r.config,started:true,manualTrackerSupported:10,fixedRules:true,
+  const stamp=now();return {lab:{code:r.code,host:r.host,me:p.id,capacity:2,config:r.config,started:true,manualTrackerSupported:11,fixedRules:true,
    players:r.players.map(x=>({id:x.id,name:x.name,online:stamp-x.last<8000,manualConnected:stamp-x.last<8000})),
    manualTracker:manualView(r,stamp),sample:r.samples[p.id],zones,expiresAfterMinutes:Math.round(ttl/60000)}};
  }
@@ -64,7 +64,7 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
   }
   if(a==='rules')fail('Regolamento SoulLink fisso');
   if(a==='tracker'){
-   if(!isObj(d.command)||!['confirm','confirmWaiting','repairLink','method','skip','markStatic'].includes(d.command.action))fail('Comando tracker non valido');
+   if(!isObj(d.command)||!['confirm','confirmWaiting','repairLink','method','skip','markStatic','loseLive'].includes(d.command.action))fail('Comando tracker non valido');
    manualCommand(r,p,d.command,now());return view(r,p);
   }
   if(a==='gift'||a==='eggReceive'||a==='eggHatch'){

@@ -32,10 +32,10 @@ export function observeSpecial(r,s,p,value,clean,now){
     if(entries.some(e=>!e||e.result==='active'||e.result==='caught'&&!identity(e.identity)))break;
     const members=Object.fromEntries(r.players.map((x,i)=>[x.id,entries[i]]));
     const finished=Object.fromEntries(r.players.map((x,i)=>[x.id,entries[i].result]));
-    const reasons=pairReasons(r,s,members),skip=reasons.length>0;
-    const q={id:++s.revision,members,finished,at:now,specialKind:kind,skip,captureFailed:!skip&&entries.some(e=>failed(e.result))};
+    const reasons=pairReasons(r,s,members),captureFailed=kind==='static'&&(reasons.length>0||entries.some(e=>failed(e.result)));
+    const q={id:++s.revision,members,finished,at:now,specialKind:kind,skip:false,captureFailed};
     for(const x of r.players){const list=all[x.id];list.splice(list.indexOf(members[x.id]),1);}
-    if(q.captureFailed||skip)rememberDiscard(s,q);
+    if(q.captureFailed)rememberDiscard(s,q);
     queue.push(q);changed=true;
    }
   }

@@ -16,13 +16,15 @@ const complete=(r,q)=>full(r,q.members)&&r.players.every(p=>validId(q.members[p.
 export const terminal=v=>['caught','selected','ko','fled','lost'].includes(v);
 export const failed=v=>['ko','fled','lost'].includes(v);
 const done=(r,q)=>full(r,q.members)&&r.players.every(p=>terminal(q.finished[p.id]));
+const retainedSpecial=q=>['gift','egg'].includes(q.specialKind);
+const permanentFailure=(r,s,q)=>q.specialKind==='static'&&(q.captureFailed||q.skip||pairReasons(r,s,q.members).length>0||Object.values(q.finished).some(failed))||!!q.lossRequested;
 // Keep only individual identities of accidental catches, never a skipped pair or a species blacklist.
 export function rememberDiscard(s,q,legacy=false){
  for(const [id,m] of Object.entries(q.members)){if(!legacy&&q.finished?.[id]!=='caught')continue; if(!m.id)continue;const entries=(s.discarded??={})[id]??={};entries[m.id]=validId(m.identity)?m.identity:entries[m.id]??null;}
 }
 export function discardedIdentity(s,id,key){return validId(key)&&Object.values(s.discarded?.[id]||{}).includes(key);}
 export function bindDiscarded(s,id,end,key){const entries=s.discarded?.[id];if(end.kind!=='wild'||!entries||!Object.hasOwn(entries,end.id)||!validId(key)||entries[end.id])return false;entries[end.id]=key;return true;}
-const reset=s=>{s.pending={};s.finished={};s.blocked={};s.skipRequested=false;s.failedValid=false;s.rerollEligible={};s.revision++;};
+const reset=s=>{s.pending={};s.finished={};s.blocked={};s.skipRequested=false;s.failedValid=false;s.lossRequested=false;s.rerollEligible={};s.revision++;};
 function finish(r,s,q,now,result='caught',method=null){
  const zone=q.members[r.host]?.zone||Object.values(q.members).find(m=>m.zone)?.zone||null;
  const consumes=result==='caught'||(r.fixedRules&&result==='lost');
@@ -40,8 +42,8 @@ function finish(r,s,q,now,result='caught',method=null){
 }
 function auto(r,s,q,now){
  if(r.fixedRules&&Object.values(q.members).every(m=>m.kind==='wild')&&(done(r,q)||q.singleFailure)){
-  if(q.skip){finish(r,s,q,now,'skipped');return true;}
-  if(Object.values(q.finished).some(failed))rememberDiscard(s,q);
+  if(q.skip&&!q.lossRequested){finish(r,s,q,now,'skipped');return true;}
+  if(Object.values(q.finished).some(failed)||q.lossRequested)rememberDiscard(s,q);
   return false;
  }
  if(done(r,q)&&Object.values(q.members).every(m=>m.kind==='wild')&&(Object.values(q.finished).some(failed)||((q.skip||pairReasons(r,s,q.members).length)&&!Object.values(q.finished).some(v=>v==='caught')))){finish(r,s,q,now,'skipped');return true;}
@@ -51,7 +53,7 @@ function auto(r,s,q,now){
 export function archiveReady(r,s,now,force=false){
  const singleFailure=r.fixedRules&&Object.keys(s.pending).length===1&&Object.values(s.pending).every(m=>m.kind==='wild')&&Object.values(s.finished||{}).some(failed);
  if((!full(r,s.pending)&&!singleFailure)||!Object.values(s.finished||{}).some(terminal))return false;
- const q={id:s.revision,members:structuredClone(s.pending),finished:structuredClone(s.finished||{}),at:now,singleFailure:!!singleFailure,captureFailed:!!(r.fixedRules&&s.failedValid),skip:Object.values(s.pending).every(m=>m.kind==='wild')&&(r.fixedRules?(!s.failedValid&&(!!s.skipRequested||Object.keys(s.blocked||{}).length>0||pairReasons(r,s,s.pending).length>0)):(Object.values(s.finished||{}).some(failed)||Object.keys(s.blocked||{}).length>0||pairReasons(r,s,s.pending).length>0))};
+ const q={id:s.revision,members:structuredClone(s.pending),finished:structuredClone(s.finished||{}),at:now,singleFailure:!!singleFailure,captureFailed:!!(r.fixedRules&&s.failedValid),lossRequested:!!s.lossRequested,skip:Object.values(s.pending).every(m=>m.kind==='wild')&&(r.fixedRules?(!s.failedValid&&(!!s.skipRequested||Object.keys(s.blocked||{}).length>0||Object.keys(s.rerollRequired||{}).length>0||pairReasons(r,s,s.pending).length>0)):(Object.values(s.finished||{}).some(failed)||Object.keys(s.blocked||{}).length>0||pairReasons(r,s,s.pending).length>0))};
  if(!force&&!singleFailure&&!complete(r,q)&&(!done(r,q)||Object.values(q.members).some(m=>m.kind==='starter')))return false;
  if(r.players.some(p=>validId(q.members[p.id]?.identity)&&[...s.pairs,...queue(s)].some(x=>x.members[p.id]?.identity===q.members[p.id]?.identity)))return false;
  if(queue(s).length>=2000)return false;
@@ -67,15 +69,19 @@ export function updateArchived(r,s,id,end,result,key,now){
  return auto(r,s,q,now)||changed;
 }
 export function waitingView(r,s){
- return queue(s).map(q=>({...q,ready:complete(r,q)&&!q.skip&&!Object.values(q.finished).some(failed),readyLost:!!(r.fixedRules&&(done(r,q)||q.singleFailure)&&!q.skip&&Object.values(q.finished).some(failed)),readySkip:done(r,q)&&!!(q.skip||(q.specialKind&&pairReasons(r,s,q.members).length)||(!r.fixedRules&&pairReasons(r,s,q.members).length))&&(!!q.specialKind||Object.values(q.members).every(m=>m.kind==='wild')),reasons:pairReasons(r,s,q.members)}));
+ return queue(s).map(q=>{const keep=retainedSpecial(q),permanent=permanentFailure(r,s,q),reasons=pairReasons(r,s,q.members);return {...q,ready:complete(r,q)&&(keep||!q.skip&&!permanent&&!reasons.length)&&!Object.values(q.finished).some(failed),readyLost:!!(r.fixedRules&&!keep&&(done(r,q)||q.singleFailure)&&(permanent||!q.skip&&Object.values(q.finished).some(failed))),readySkip:!q.specialKind&&!permanent&&done(r,q)&&!!(q.skip||(!r.fixedRules&&reasons.length))&&Object.values(q.members).every(m=>m.kind==='wild'),reasons};});
 }
 export function provisionalPairs(s){return queue(s).filter(q=>!q.captureFailed&&!q.singleFailure).map(q=>({id:q.id,result:'pending',members:q.members}));}
 export function confirmWaiting(r,s,d,now){
  const q=queue(s).find(q=>q.id===d.pairId);
  if(!q||!r.players.every(p=>p.last!==null&&now-p.last<8000))fail('Coppia in sospeso non confermabile');
- const result=d.result==='lost'&&!r.fixedRules?'skipped':d.result??'caught',invalid=q.skip||pairReasons(r,s,q.members).length>0||Object.values(q.finished).some(failed);
- if(!['caught','lost','skipped'].includes(result)||result==='caught'&&(invalid||!complete(r,q))||result==='lost'&&(!r.fixedRules||q.skip||!(done(r,q)||q.singleFailure)||!Object.values(q.finished).some(failed))||result==='skipped'&&(!(r.fixedRules?(q.skip||!!q.specialKind&&invalid):invalid)||!done(r,q)||(!q.specialKind&&Object.values(q.members).some(m=>m.kind!=='wild'))))fail('Esito della coppia non confermabile');
+ const result=d.result==='lost'&&!r.fixedRules?'skipped':d.result??'caught',view=waitingView(r,s).find(x=>x.id===q.id);
+ if(!((result==='caught'&&view.ready)||(result==='lost'&&view.readyLost)||(result==='skipped'&&view.readySkip)))fail('Esito della coppia non confermabile');
  finish(r,s,q,now,result,result==='skipped'?null:d.method??null);
+}
+export function loseLive(r,s){
+ if(!r.fixedRules||!Object.values(s.pending).length||Object.values(s.pending).some(m=>m.kind!=='wild'))fail('Nessuna cattura in corso');
+ s.lossRequested=true;s.failedValid=true;s.skipRequested=false;s.rerollRequired={};s.blocked={};s.revision++;
 }
 export function skipLive(r,s,now){
  if(!full(r,s.pending)||Object.values(s.pending).some(m=>m.kind!=='wild')||(r.fixedRules&&s.failedValid)||(!Object.keys(s.blocked||{}).length&&!pairReasons(r,s,s.pending).length&&!Object.values(s.finished||{}).some(failed)))fail('Skip consentito soltanto per coppie incompatibili');
