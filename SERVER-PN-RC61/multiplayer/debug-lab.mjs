@@ -26,7 +26,7 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
   const v=r.samples[p.id];observeManualState(r,p,{active:v.active?.kind==='static'?null:v.active,ended:v.ended?.kind==='static'?null:v.ended,zone:v.zone,team:v.team,specialEvents:v.specialEvents,eggs:v.eggs.length},now());
  }
  function view(r,p){
-  const stamp=now();return {lab:{code:r.code,host:r.host,me:p.id,capacity:2,config:r.config,started:true,levelCapManual:1,levelCapExpLab:1,levelCap:levelCapView(r),manualTrackerSupported:12,fixedRules:true,
+  const stamp=now();return {lab:{code:r.code,host:r.host,me:p.id,capacity:2,config:r.config,started:true,levelCapManual:1,levelCapExpLab:1,levelCapCandyLab:1,levelCap:levelCapView(r),manualTrackerSupported:12,fixedRules:true,
    players:r.players.map(x=>({id:x.id,name:x.name,online:stamp-x.last<8000,manualConnected:stamp-x.last<8000})),
    manualTracker:manualView(r,stamp),sample:r.samples[p.id],zones,expiresAfterMinutes:Math.round(ttl/60000)}};
  }
@@ -109,6 +109,12 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
    const gained=m.level>=limit?0:Math.min(d.amount,Math.max(0,limit**3-before));
    m.exp=before+gained;while(m.level<100&&(m.level+1)**3<=m.exp)m.level++;
    v.lastExp={identity:m.identity,requested:d.amount,gained,discarded:d.amount-gained,level:m.level,exp:m.exp};
+  }else if(a==='rareCandy'){
+   if(v.active)fail('Concludi prima l’incontro in corso');
+   const m=v.team.find(x=>x.identity===d.identity);if(!m)fail('Pokémon non presente');
+   const cap=levelCapView(r),limit=cap.enabled?cap.limit:100,before=m.level,allowed=before<limit;
+   if(allowed){m.level++;m.exp=m.level**3;}
+   v.lastCandy={identity:m.identity,allowed,consumed:allowed?1:0,before,level:m.level,limit};
   }else if(a==='faint'||a==='heal'){
    const m=v.team.find(x=>x.identity===d.identity);if(!m)fail('Pokémon non presente');
    m.hp=a==='faint'?0:m.maxHp??20;
