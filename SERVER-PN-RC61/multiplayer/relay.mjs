@@ -76,7 +76,7 @@ export function createRelay({file=null,now=Date.now,maxRooms=64,accessKey=null,r
  function executeCore(op,d){
   if(!d||typeof d!=='object')fail('Richiesta non valida');
   if(op==='tracker'&&d.debugLab===1)return debugLab(d);
-  if(op==='ping')return {service:'pokenexus-relay',protocol:ROOM_PROTOCOL,levelCapManual:1,manualTracker:12,checkpoints:1,lobbySetup:1,captureByTerrain:1,editableRules:1,partnerLive:1,emeraldAutoCaptures:1,...(recovery?{roomRecovery:1}:{})};
+  if(op==='ping')return {service:'pokenexus-relay',protocol:ROOM_PROTOCOL,levelCapManual:1,wildTrackingControl:1,manualTracker:12,checkpoints:1,lobbySetup:1,captureByTerrain:1,editableRules:1,partnerLive:1,emeraldAutoCaptures:1,...(recovery?{roomRecovery:1}:{})};
   if(op==='recover'){
    if(!recovery)fail('Recupero stanza non abilitato sul relay',409);
    if(rooms.has(d.code))fail('Stanza già presente: usa la riconnessione',409);
@@ -89,7 +89,7 @@ export function createRelay({file=null,now=Date.now,maxRooms=64,accessKey=null,r
    if(d.protocol!==ROOM_PROTOCOL||!digest(d.engineHash))fail('Configurazione lobby non valida');
    const rules=d.rules;if(!rules||!['sharedFaint','onePerRoute','duplicates','typeClause'].every(k=>typeof rules[k]==='boolean'))fail('Regole non valide');
    const {token,p}=member(d.name);let code;do{code=hex(6).toUpperCase();}while(rooms.has(code));
-   const r={code,host:p.id,capacity:d.capacity,pendingConfig:true,manualTracker:d.manualTracker===true,...(d.emeraldAuto===true&&d.manualTracker!==true?{emeraldAuto:true}:{}),fixedRules:d.manualTracker===true,editableRules:d.manualTracker!==true&&d.editableRules===true,config:{game:'Da configurare',engine:'zx',seedMode:'independent',protocol:ROOM_PROTOCOL,engineHash:d.engineHash,rules:d.manualTracker===true?fixedRules():d.editableRules===true?lobbyRules(rules):{...rules,duplicates:true,sharedReroll:true,onePerRoute:true,captureByTerrain:true,autoReroll:false}},started:false,rom:null,baseRom:null,players:[p],events:[],seen:[],soul:newSoul(),created:now()};
+   const r={code,host:p.id,capacity:d.capacity,pendingConfig:true,wildTracking:d.manualTracker===true&&d.wildTracking===true,manualTracker:d.manualTracker===true,...(d.emeraldAuto===true&&d.manualTracker!==true?{emeraldAuto:true}:{}),fixedRules:d.manualTracker===true,editableRules:d.manualTracker!==true&&d.editableRules===true,config:{game:'Da configurare',engine:'zx',seedMode:'independent',protocol:ROOM_PROTOCOL,engineHash:d.engineHash,rules:d.manualTracker===true?fixedRules():d.editableRules===true?lobbyRules(rules):{...rules,duplicates:true,sharedReroll:true,onePerRoute:true,captureByTerrain:true,autoReroll:false}},started:false,rom:null,baseRom:null,players:[p],events:[],seen:[],soul:newSoul(),created:now()};
    p.engineHash=d.engineHash;assignSeed(r,p);rooms.set(code,r);save();return {token,room:view(r,p)};
   }
   if(op==='create'){if(rooms.size>=maxRooms)fail('Archivio pieno: chiudi una stanza',409);if(d.capacity!==2)fail('SoulLink supporta soltanto 2 giocatori');const c=config(d.config?.seedMode==='independent'?{...d.config,seed:newSeed()}:d.config),{token,p}=member(d.name);let code;do{code=hex(6).toUpperCase();}while(rooms.has(code));const r={code,host:p.id,capacity:d.capacity,config:c,started:false,rom:null,players:[p],events:[],seen:[],soul:newSoul(),created:now()};if(independent(r)){r.baseRom=c.baseSha??null;p.seed=newSeed();if(strict(r))p.engineHash=c.engineHash;}rooms.set(code,r);save();return {token,room:view(r,p)};}

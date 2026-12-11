@@ -37,7 +37,7 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
   if(d.labAction==='create'){
    if(rooms.size>=maxRooms)fail('Laboratorio pieno: chiudi una prova');
    const p=member(d.name);let code;do{code='LAB-'+hex(5).toUpperCase();}while(rooms.has(code));
-   const r={code,host:p.id,capacity:2,config:{game:'Smeraldo',rules:{...defaults}},manualTracker:true,fixedRules:true,started:true,players:[p],soul:{},samples:{[p.id]:fresh()},touched:now()};
+   const r={code,host:p.id,capacity:2,config:{game:'Smeraldo',rules:{...defaults}},manualTracker:true,wildTracking:d.wildTracking===true,fixedRules:true,started:true,players:[p],soul:{},samples:{[p.id]:fresh()},touched:now()};
    feed(r,p);rooms.set(code,r);return {labToken:p.token,...view(r,p)};
   }
   if(typeof d.labCode!=='string'||!/^LAB-[A-F0-9]{10}$/.test(d.labCode))fail('Codice LAB non valido');
@@ -66,7 +66,7 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
   if(a==='rules')fail('Regolamento SoulLink fisso');
   if(a==='tracker'){
    if(d.command?.action==='levelCap'){setLevelCap(r,p,d.command,{lab:true});return view(r,p);}
-   if(!isObj(d.command)||!['confirm','confirmWaiting','repairLink','method','skip','markStatic','loseLive'].includes(d.command.action))fail('Comando tracker non valido');
+   if(!isObj(d.command)||!['confirm','confirmWaiting','repairLink','method','skip','markStatic','loseLive','enableWild'].includes(d.command.action))fail('Comando tracker non valido');
    manualCommand(r,p,d.command,now());return view(r,p);
   }
   if(a==='gift'||a==='eggReceive'||a==='eggHatch'){
@@ -75,7 +75,7 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
    else{const kind=a==='gift'?'gift':'egg',enc=mon(d.mon,v.zone,kind);let m=individual(enc);if(a==='eggHatch'){if(!v.eggs.length)fail('Nessun uovo');const egg=v.eggs[0];enc.zone=egg.zone;m.identity=egg.identity;v.eggs.shift();}if(v.team.length+v.eggs.length>=6&&v.box.length>=60)fail('Box di prova pieno');(v.team.length+v.eggs.length<6?v.team:v.box).push(m);v.specialEvents.push({...enc,result:'caught',identity:m.identity});}
   }else if(a==='wild'||a==='starter'||a==='static'){
    if(v.active&&(a!=='starter'||v.active.kind!=='starter'))fail('Concludi prima l’incontro in corso');
-   v.active=mon(d.mon,v.zone,a);v.ended=null;if(a==='static')v.specialEvents.push({...v.active,result:'active'});
+   v.active=mon(d.mon,v.zone,a);if(a==='wild'&&['grass','tallGrass','water'].includes(d.method))v.active.method=d.method;v.ended=null;if(a==='static')v.specialEvents.push({...v.active,result:'active'});
   }else if(a==='catch'||a==='choose'||a==='flee'||a==='ko'){
    if(!v.active)fail('Nessun incontro in corso');
    if(v.active.kind==='starter'&&a!=='choose'||v.active.kind!=='starter'&&a==='choose')fail('Esito non valido per questo incontro');
