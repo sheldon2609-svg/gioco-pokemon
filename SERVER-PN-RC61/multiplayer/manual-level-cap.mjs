@@ -5,14 +5,17 @@ export function levelCapView(r){
  const c=r.soul?.manualLevelCap;
  return {enabled:c?.enabled===true&&valid(c.limit),limit:c?.enabled===true&&valid(c.limit)?c.limit:null,revision:Number.isSafeInteger(c?.revision)&&c.revision>=0?c.revision:0,enforcement:'display-only'};
 }
-export function setLevelCap(r,p,d,{lab=false}={}){
+export function setLevelCap(r,p,d,{lab=false,now=Date.now()}={}){
  if(p.id!==r.host)fail('Solo l’host può modificare il Level Cap',403);
  if(!r.fixedRules)fail('Crea una nuova stanza SoulLink per utilizzare il Level Cap');
  if(r.checkpoints?.pending||['prepare','apply','review'].includes(r.checkpoints?.restore?.phase))fail('Attendi la conclusione del checkpoint o del ripristino');
  const old=levelCapView(r);
  if(d.revision!==old.revision)fail('Level Cap aggiornato: attendi la sincronizzazione e riprova');
  if(typeof d.enabled!=='boolean'||(d.enabled?!valid(d.limit):d.limit!==null))fail('Inserisci un livello intero da 1 a 100',400);
- if(!lab&&r.started&&d.enabled!==old.enabled)fail('Il Level Cap può essere attivato o disattivato soltanto prima della partita');
+ if(!lab&&r.started&&d.enabled!==old.enabled){
+  if(!d.enabled)fail('Il Level Cap può essere disattivato soltanto prima della partita');
+  if(r.config.game!=='Smeraldo'||r.players.length!==2||!r.players.every(x=>x.last!==null&&now-x.last<8000&&x.capStatus?.ready===true&&x.capStatus.version===4&&x.capStatus.limit===0&&x.capStatus.pending===null&&now-x.capStatus.at<8000))fail('Per attivare il Level Cap in partita servono entrambi i motori aggiornati e pronti');
+ }
  if(old.enabled===d.enabled&&old.limit===d.limit)return false;
  (r.soul??={}).manualLevelCap={enabled:d.enabled,limit:d.limit,revision:old.revision+1};
  return true;

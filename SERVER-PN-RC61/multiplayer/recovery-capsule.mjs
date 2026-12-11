@@ -14,7 +14,7 @@ export function recoveryCodec(secret,accessKey){
  function seal(r,item){
   if(!r.started||!item||r.players.length!==r.capacity||!r.players.every(p=>p.ready&&hex(item.acks[p.id],64)))return null;
   // Preserve the original room code, identities, ROM fingerprints, seeds and registry at the completed checkpoint only.
-  const room={...r,players:r.players.map(p=>({...p,last:null,snapshot:null,checkpointReady:false,restoreReady:null})),soul:item.soul,events:item.events,seen:item.seen,checkpoints:{history:[item],pending:null,last:item.time}};
+  const room={...r,players:r.players.map(p=>({...p,last:null,snapshot:null,capStatus:null,checkpointReady:false,restoreReady:null})),soul:item.soul,events:item.events,seen:item.seen,checkpoints:{history:[item],pending:null,last:item.time}};
   const plain=Buffer.from(JSON.stringify({version:1,room}));if(plain.length>4000000)return null;
   const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);cipher.setAAD(aad);
   const encrypted=Buffer.concat([cipher.update(deflateRawSync(plain)),cipher.final()]);
@@ -26,7 +26,7 @@ export function recoveryCodec(secret,accessKey){
   let r;try{const b=Buffer.from(capsule,'base64url');if(b.length<29)throw Error();const cipher=createDecipheriv('aes-256-gcm',key,b.subarray(0,12));cipher.setAAD(aad);cipher.setAuthTag(b.subarray(12,28));const plain=inflateRawSync(Buffer.concat([cipher.update(b.subarray(28)),cipher.final()]),{maxOutputLength:4000000});const x=JSON.parse(plain);if(x.version!==1)throw Error();r=x.room;}catch{error('Archivio recupero non autentico o chiave server cambiata',403);}
   const host=r?.players?.find(p=>p.id===r.host),item=r?.checkpoints?.history?.[0];
   if(r?.code!==code||!r.started||!host||!hex(host.auth,64)||!timingSafeEqual(Buffer.from(host.auth,'hex'),createHash('sha256').update(token).digest())||!item||!hex(item.id,32)||!r.players.every(p=>p.ready&&hex(item.acks[p.id],64)))error('Solo l’host originale può recuperare questa stanza',403);
-  for(const p of r.players){p.last=null;p.snapshot=null;p.checkpointReady=false;p.restoreReady=null;}
+  for(const p of r.players){p.last=null;p.snapshot=null;p.capStatus=null;p.checkpointReady=false;p.restoreReady=null;}
   // Restored rooms remain locked until every original player applies their matching local checkpoint.
   r.checkpoints={history:[item],pending:null,last:now,restore:{id:randomBytes(16).toString('hex'),checkpoint:item.id,phase:'prepare',prepared:{},applied:{}}};host.last=now;r.recoveryRequired=true;
   return {room:r,host};
