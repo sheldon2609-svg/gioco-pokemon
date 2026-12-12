@@ -6,8 +6,10 @@ import {cleanEncounter,manualView,observeManualState,manualCommand} from './manu
 const hex=n=>randomBytes(n).toString('hex');
 const fail=(s,status=409)=>{throw Object.assign(Error(s),{status});};
 const zones=[{id:1,name:'Percorso 101'},{id:2,name:'Percorso 102'},{id:3,name:'Bosco Petalo'},{id:4,name:'Grotta Pietrosa'},{id:5,name:'Petalipoli'},{id:6,name:'Percorso 104'},{id:7,name:'Percorso 103'}];
+const kantoZones=[{id:88,name:'Biancavilla'},{id:101,name:'Percorso 1'},{id:89,name:'Smeraldopoli'},{id:102,name:'Percorso 2'},{id:126,name:'Bosco Smeraldo'},{id:90,name:'Plumbeopoli'},{id:127,name:'Monte Luna'}];
+const gameZones=game=>game==='Rosso Fuoco'?kantoZones:zones;
 const defaults=fixedRules();
-const fresh=()=>({team:[],box:[],eggs:[],specialEvents:[],active:null,ended:null,zone:{...zones[0]}});
+const fresh=(game)=>({team:[],box:[],eggs:[],specialEvents:[],active:null,ended:null,zone:{...gameZones(game)[0]}});
 const isObj=x=>x&&typeof x==='object'&&!Array.isArray(x);
 const mon=(x,zone,kind='wild')=>{
  const m=cleanEncounter({id:hex(16),species:x?.species,primary:x?.primary,secondary:x?.secondary,level:5,kind,zone});
@@ -28,7 +30,7 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
  function view(r,p){
   const stamp=now();return {lab:{code:r.code,host:r.host,me:p.id,capacity:2,config:r.config,started:true,levelCapManual:1,levelCapExpLab:1,levelCapCandyLab:1,levelCap:levelCapView(r),manualTrackerSupported:12,fixedRules:true,
    players:r.players.map(x=>({id:x.id,name:x.name,online:stamp-x.last<8000,manualConnected:stamp-x.last<8000})),
-   manualTracker:manualView(r,stamp),sample:r.samples[p.id],zones,expiresAfterMinutes:Math.round(ttl/60000)}};
+   manualTracker:manualView(r,stamp),sample:r.samples[p.id],zones:gameZones(r.config.game),expiresAfterMinutes:Math.round(ttl/60000)}};
  }
  function execute(d){
   if(!isObj(d)||d.debugLab!==1)fail('Richiesta laboratorio non valida',400);
@@ -37,7 +39,8 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
   if(d.labAction==='create'){
    if(rooms.size>=maxRooms)fail('Laboratorio pieno: chiudi una prova');
    const p=member(d.name);let code;do{code='LAB-'+hex(5).toUpperCase();}while(rooms.has(code));
-   const r={code,host:p.id,capacity:2,config:{game:'Smeraldo',rules:{...defaults}},manualTracker:true,wildTracking:d.wildTracking===true,fixedRules:true,started:true,players:[p],soul:{},samples:{[p.id]:fresh()},touched:now()};
+   const game=d.game==='Rosso Fuoco'?'Rosso Fuoco':'Smeraldo';
+   const r={code,host:p.id,capacity:2,config:{game,rules:{...defaults}},manualTracker:true,wildTracking:d.wildTracking===true,fixedRules:true,started:true,players:[p],soul:{},samples:{[p.id]:fresh(game)},touched:now()};
    feed(r,p);rooms.set(code,r);return {labToken:p.token,...view(r,p)};
   }
   if(typeof d.labCode!=='string'||!/^LAB-[A-F0-9]{10}$/.test(d.labCode))fail('Codice LAB non valido');
@@ -45,7 +48,7 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
   if(d.labAction==='join'){
    if(r.players.length>=2)fail('Laboratorio pieno');
    const p=member(d.name);if(r.players.some(x=>x.name.toLowerCase()===p.name.toLowerCase()))fail('Nome già utilizzato');
-   r.players.push(p);r.samples[p.id]=fresh();r.touched=now();feed(r,p);return {labToken:p.token,...view(r,p)};
+   r.players.push(p);r.samples[p.id]=fresh(r.config.game);r.touched=now();feed(r,p);return {labToken:p.token,...view(r,p)};
   }
   const p=typeof d.labToken==='string'&&r.players.find(x=>x.token===d.labToken);
   if(!p)fail('Credenziali laboratorio non valide',403);
@@ -60,7 +63,7 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
   p.last=now();r.touched=now();
   if(a==='poll')return view(r,p);
   if(a==='reset'){
-   r.soul={};for(const x of r.players){r.samples[x.id]=fresh();feed(r,x);}
+   r.soul={};for(const x of r.players){r.samples[x.id]=fresh(r.config.game);feed(r,x);}
    return view(r,p);
   }
   if(a==='rules')fail('Regolamento SoulLink fisso');
@@ -90,7 +93,7 @@ export function createDebugLab({now=Date.now,maxRooms=24,ttl=30*60*1000}={}){
    v.ended=null;
   }else if(a==='zone'){
    if(v.active)fail('Concludi prima l’incontro in corso');
-   const zone=zones.find(x=>x.id===d.zoneId);if(!zone)fail('Zona di prova non valida');v.zone={...zone};
+   const zone=gameZones(r.config.game).find(x=>x.id===d.zoneId);if(!zone)fail('Zona di prova non valida');v.zone={...zone};
   }else if(a==='add'){
    if(v.active)fail('Concludi prima l’incontro in corso');
    if(v.team.length+v.eggs.length>=6)fail('Squadra piena');

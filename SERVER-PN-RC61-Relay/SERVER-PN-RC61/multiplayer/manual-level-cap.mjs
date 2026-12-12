@@ -9,6 +9,7 @@ export function setLevelCap(r,p,d,{lab=false,now=Date.now()}={}){
  if(p.id!==r.host)fail('Solo l’host può modificare il Level Cap',403);
  if(!r.fixedRules)fail('Crea una nuova stanza SoulLink per utilizzare il Level Cap');
  if(r.checkpoints?.pending||['prepare','apply','review'].includes(r.checkpoints?.restore?.phase))fail('Attendi la conclusione del checkpoint o del ripristino');
+ if(!lab&&r.config.game==='Rosso Fuoco'&&d.enabled)fail('Level Cap non disponibile per Rosso Fuoco beta');
  const old=levelCapView(r);
  if(d.revision!==old.revision)fail('Level Cap aggiornato: attendi la sincronizzazione e riprova');
  if(typeof d.enabled!=='boolean'||(d.enabled?!valid(d.limit):d.limit!==null))fail('Inserisci un livello intero da 1 a 100',400);
