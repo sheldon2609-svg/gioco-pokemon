@@ -137,7 +137,7 @@ export function createRelay({file=null,now=Date.now,maxRooms=64,accessKey=null,r
    const c=config({...d.config,seed:newSeed(),rules:r.fixedRules?fixedRules():r.config.rules},r.editableRules===true);
    if(c.protocol!==ROOM_PROTOCOL||c.engineHash!==r.config.engineHash)fail('Motore incompatibile');
    if(r.fixedRules&&!['Smeraldo','Rosso Fuoco'].includes(c.game))fail('Gioco non disponibile nelle nuove SoulLink');
-   if(c.game==='Rosso Fuoco'&&levelCapView(r).enabled)fail('Disattiva Level Cap prima di configurare Rosso Fuoco');
+   // The pending lobby may already have a manual cap; FireRed uses it as display-only.
    r.config=c;r.baseRom=c.baseSha;r.pendingConfig=false;p.last=now();save();return {room:view(r,p)};
   }
   if(r.pendingConfig){
