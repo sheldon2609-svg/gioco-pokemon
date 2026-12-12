@@ -28,7 +28,7 @@ export function recoveryCodec(secret,accessKey){
   if(r?.code!==code||!r.started||!host||!hex(host.auth,64)||!timingSafeEqual(Buffer.from(host.auth,'hex'),createHash('sha256').update(token).digest())||!item||!hex(item.id,32)||!r.players.every(p=>p.ready&&hex(item.acks[p.id],64)))error('Solo l’host originale può recuperare questa stanza',403);
   for(const p of r.players){p.last=null;p.snapshot=null;p.capStatus=null;p.checkpointReady=false;p.restoreReady=null;}
   // Restored rooms remain locked until every original player applies their matching local checkpoint.
-  r.checkpoints={history:[item],pending:null,last:now,restore:{id:randomBytes(16).toString('hex'),checkpoint:item.id,phase:'prepare',prepared:{},applied:{}}};host.last=now;r.recoveryRequired=true;
+  r.checkpoints={history:[item],pending:null,last:now,restore:{id:randomBytes(16).toString('hex'),checkpoint:item.id,phase:'prepare',prepared:{},applied:{}}};host.last=now;delete r.suspended;for(const p of r.players)p.resumeLobby=false;r.recoveryRequired=true;
   return {room:r,host};
  }
  return {seal,open};
