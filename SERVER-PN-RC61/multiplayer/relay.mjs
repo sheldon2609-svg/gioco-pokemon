@@ -43,7 +43,8 @@ function ssDetails(team,raw){
  const foes=Array.isArray(c.opponents)&&c.opponents.length<=2?c.opponents.map(m=>{const b=basic(m);return b&&digest(m.id)&&int(m.level,1,100)&&int(m.maxHp,1,714)&&int(m.hp,0,m.maxHp)?{...b,id:m.id,level:m.level,hp:m.hp,maxHp:m.maxHp}:null;}).filter(Boolean):[];
  const records=Array.isArray(c.records)&&c.records.length<=32?c.records.map(m=>{const b=basic(m);return b&&digest(m.id)&&['starter','caught','egg','hatched','obtained'].includes(m.kind)?{...b,id:m.id,kind:m.kind,location:ssLocation(m.location)}:null;}).filter(Boolean):[];
  team.party=team.party.map((m,i)=>({...m,types:ssTypeList(raw.party[i]?.types)}));
- team.context={location:ssLocation(c.location),battle:typeof c.battle==='boolean'?c.battle:null,starters:starters.length===3&&new Set(starters.map(m=>m.species)).size===3?starters:[],opponents:c.battle===true?foes:[],records};
+ const preview=basic(c.starterPreview);
+ team.context={...(preview&&starters.some(m=>m.species===preview.species)?{starterPreview:preview}:{}),location:ssLocation(c.location),battle:typeof c.battle==='boolean'?c.battle:null,starters:starters.length===3&&new Set(starters.map(m=>m.species)).size===3?starters:[],opponents:c.battle===true?foes:[],records};
 }
 function ssRecord(r,p,team){if(!team?.context?.records.length)return false;const list=(r.soul.ssRecords??={})[p.id]??=[];let changed=false;for(const m of team.context.records){const old=list.find(v=>v.id===m.id);if(old){if(old.kind==='egg'&&m.kind==='hatched'){Object.assign(old,m);changed=true;}continue;}if(list.length>=256)continue;if(m.kind==='starter'&&list.some(v=>v.kind==='starter'))continue;list.push(m);changed=true;}return changed;}
 function ssPairReason(r,members){const mons=Object.values(members),pairs=r.soul.ssPairs??[],used=new Set(pairs.flatMap(q=>Object.values(q.members).map(m=>m.species)));if(mons.some(m=>!m.types?.length))return 'Tipi della ROM non verificati';if(mons.some(m=>used.has(m.species))||new Set(mons.map(m=>m.species)).size!==mons.length)return 'Specie duplicata';if(new Set(mons.map(m=>m.types[0])).size!==mons.length)return 'Stesso tipo primario';return null;}
@@ -148,6 +149,13 @@ export function createRelay({file=null,now=Date.now,maxRooms=64,accessKey=null,r
    fail('Avventura sospesa: riaprila dalla lobby con l’host',409);
   }
   if(op==='checkpoint'&&d.command==='resume-request')fail('Avventura non sospesa',409);
+  if(ssTrial(r)&&op==='tracker'&&d.action==='ssRepairStarter'){
+   if(p.id!==r.host||!r.started||restoreLocked(r)||r.checkpoints?.pending||r.players.length!==2||(r.soul.ssPairs??[]).some(q=>q.method==='starter'))fail('Recupero starter non disponibile',409);
+   const members={};for(const x of r.players){const live=visibleTeam(r,x),m=live?.party?.length===1?live.party[0]:null,prior=(r.soul.ssRecords?.[x.id]??[]).find(v=>v.kind==='starter');if(!m||m.egg||m.id!==d.members?.[x.id]||prior&&prior.id!==m.id||(r.soul.ssPairs??[]).some(q=>q.members[x.id]?.id===m.id))fail('Servono entrambi gli starter in squadra e online',409);members[x.id]={id:m.id,species:m.species,types:m.types,kind:'starter',location:prior?.location??null};}
+   const reason=ssPairReason(r,members);if(reason)fail(reason,409);
+   for(const x of r.players){const list=(r.soul.ssRecords??={})[x.id]??=[];const previous=list.find(m=>m.id===members[x.id].id);if(previous)Object.assign(previous,members[x.id]);else list.push(members[x.id]);}
+   ssAutoStarter(r,now());save();return {room:view(r,p)};
+  }
   if(ssTrial(r)&&op==='tracker'&&d.action==='ssLink'){ssLink(r,p,d,now());save();return {room:view(r,p)};}
   if(ssTrial(r)&&['tracker','soul','rules'].includes(op))fail('SoulSilver: regolamento automatico e cheat non ancora disponibili durante il collaudo',409);
   if(op==='tracker'&&d.action==='rareCandy'){if(p.id!==r.host)fail('Solo l’host può modificare le Caramelle Rare',403);if(r.started||r.pendingConfig||!r.fixedRules||!['Smeraldo','Rosso Fuoco'].includes(r.config.game))fail('Caramelle Rare: opzione disponibile solo prima del primo avvio di Smeraldo o Rosso Fuoco',409);if(r.config.game==='Rosso Fuoco'&&d.enabled===true&&!p.fireRedRareCandyClient)fail('Aggiorna il client al FIX 20D.3',409);if(typeof d.enabled!=='boolean')fail('Opzione Caramelle Rare non valida');r.rareCandyEnabled=d.enabled;p.last=now();save();return {room:view(r,p)};}
