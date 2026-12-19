@@ -47,12 +47,12 @@ function ssLocation(x,game){return x&&(game==='Nero'?int(x.id,1,255)&&int(x.zone
 function ssDetails(team,raw){
  const c=raw.context;if(!c||typeof c!=='object')return;
  const basic=m=>m&&int(m.species,1,maxDsSpecies(raw.game))?{species:m.species,types:ssTypeList(m.types)}:null;
- const starters=Array.isArray(c.starters)&&(c.starters.length===3&&(raw.game!=='Nero'||team.party.length===0)||raw.game==='Platino'&&team.party.length===0&&c.starters.length===1)?c.starters.map(basic).filter(Boolean):[];
+ const starters=Array.isArray(c.starters)&&(raw.game==='Nero'?team.party.length===0&&c.starters.length===1:c.starters.length===3||raw.game==='Platino'&&team.party.length===0&&c.starters.length===1)?c.starters.map(basic).filter(Boolean):[];
  const foes=Array.isArray(c.opponents)&&c.opponents.length<=(raw.game==='Nero'?3:2)?c.opponents.map(m=>{const b=basic(m);return b&&digest(m.id)&&int(m.level,1,100)&&int(m.maxHp,1,714)&&int(m.hp,0,m.maxHp)?{...b,id:m.id,level:m.level,hp:m.hp,maxHp:m.maxHp}:null;}).filter(Boolean):[];
  const records=Array.isArray(c.records)&&c.records.length<=32?c.records.map(m=>{const b=basic(m);return b&&digest(m.id)&&['starter','caught','egg','hatched','obtained'].includes(m.kind)?{...b,id:m.id,kind:m.kind,location:ssLocation(m.location,raw.game),...(raw.game==='Nero'&&['grass','tallGrass','water'].includes(m.terrainHint)?{terrainHint:m.terrainHint}:{})}:null;}).filter(Boolean):[];
  team.party=team.party.map((m,i)=>({...m,types:ssTypeList(raw.party[i]?.types),...(raw.game==='Nero'?{faintConfirmed:raw.party[i]?.faintConfirmed===true}:{})}));
  const preview=basic(c.starterPreview);
- team.context={...(raw.game==='Nero'?{wild:c.battle===true&&c.wild===true}:{}),...(preview&&starters.some(m=>m.species===preview.species)?{starterPreview:preview}:{}),location:ssLocation(c.location,raw.game),battle:typeof c.battle==='boolean'?c.battle:null,starters:starters.length===3&&new Set(starters.map(m=>m.species)).size===3?starters:[],opponents:c.battle===true?foes:[],records};
+ team.context={...(raw.game==='Nero'?{wild:c.battle===true&&c.wild===true}:{}),...(preview&&starters.some(m=>m.species===preview.species)?{starterPreview:preview}:{}),location:ssLocation(c.location,raw.game),battle:typeof c.battle==='boolean'?c.battle:null,starters:raw.game!=='Nero'&&starters.length===3&&new Set(starters.map(m=>m.species)).size===3?starters:[],opponents:c.battle===true?foes:[],records};
 }
 // Preserve established sessions from older clients, but new sessions begin with captures off.
 const ssWildEnabled=r=>r.soul.ssWildEnabled??(r.soul.ssPairs??[]).some(q=>['grass','tallGrass','water','static'].includes(q.method));
