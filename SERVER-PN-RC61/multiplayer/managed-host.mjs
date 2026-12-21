@@ -1,13 +1,74 @@
 // Run only behind an administrator-managed HTTPS ingress. No public raw HTTP.
 import {createRelay} from './relay.mjs';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+const release='20H.16b';
 const key=process.env.POKENEXUS_RELAY_KEY;
 if(!/^[a-f0-9]{64}$/i.test(key||''))throw Error('Missing private POKENEXUS_RELAY_KEY (64 hex characters)');
 const port=Number(process.env.PORT||18768);
 if(!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid PORT');
+
+// Verify the *loaded* relay, not just its advertised capability or source
+// commit. All test rooms are isolated in memory; no user rooms, saves or
+// credentials are touched. Fail readiness if the older command filter returns.
+function verifyBlack2Candy(){
+ const H='a'.repeat(64),B='b'.repeat(64),protocol='rc12';
+ const caps={classicSoulLinkClient:1,black2BootClient:1,black2TrackerClient:1,black2CapClient:1,black2CandyClient:1,rareCandyClient:1};
+ for(const randomized of [false,true]){
+  const r=createRelay(),ping=r.execute('ping',{});
+  if(ping.black2RareCandy!==1||ping.rareCandySupported!==1)throw Error('Nero 2: capability Caramelle Rare assente');
+  const h=r.execute('create',{pending:true,manualTracker:true,wildTracking:true,protocol,engineHash:H,name:'Health host',capacity:2,rules:{sharedFaint:true,onePerRoute:true,duplicates:true,typeClause:true}});
+  const call=(who,op,data={})=>r.execute(op,{code:h.room.code,token:who.token,...data});
+  call(h,'sync',caps);
+  const c=call(h,'configure',{config:{game:'Nero 2',baseSha:B,protocol,engineHash:H,...(randomized?{engine:'zx',seedMode:'independent',presetName:'selftest.rnqs',preset:'YQ==',extras:{}}:{mode:'classic'})}}).room.config;
+  const ready=(who,sha)=>{
+   const d=randomized?call(who,'reseed',{engineHash:H}).room:null;
+   return call(who,'ready',{sha,baseSha:B,crc:randomized?null:'732bc6dc',engineHash:H,fingerprint:c.fingerprint,...(d?{seed:d.playerSeed,generationId:d.generationId,presetHash:d.config.presetHash}:{})});
+  };
+  const hostSha=randomized?'c'.repeat(64):B,guestSha=randomized?'d'.repeat(64):B;
+  ready(h,hostSha);
+  for(const enabled of [true,false,true]){
+   const v=call(h,'tracker',{action:'rareCandy',enabled}).room;
+   if(v.black2RareCandy!==1||v.rareCandyEnabled!==enabled)throw Error('Nero 2: attivazione Caramelle Rare non confermata');
+  }
+  const g=r.execute('join',{code:h.room.code,name:'Health guest',protocol,engineHash:H});
+  if(call(g,'sync',caps).room.rareCandyEnabled!==true)throw Error('Nero 2: Caramelle Rare non sincronizzate');
+  ready(g,guestSha);
+  for(const [who,sha] of [[h,hostSha],[g,guestSha]])call(who,'sync',{...caps,black2RomProof:{sha,cap:'black2-irei-exp-v1',candy:'black2-irei-candy-v1'}});
+  if(call(h,'start').room.rareCandyEnabled!==true)throw Error('Nero 2: Caramelle Rare non conservate all’avvio');
+  let locked=false;try{call(h,'tracker',{action:'rareCandy',enabled:false});}catch(e){locked=e.status===409;}
+  if(!locked)throw Error('Nero 2: scelta non bloccata dopo il primo avvio');
+ }
+}
+verifyBlack2Candy();
+const relayHash=createHash('sha256').update(readFileSync(new URL('./relay.mjs',import.meta.url))).digest('hex');
 const {server}=createRelay({accessKey:key,recoveryKey:process.env.POKENEXUS_RECOVERY_KEY,file:path.resolve(process.env.POKENEXUS_DATA_DIR||'data','rooms.json')});
-// Default to loopback; managed container deployment may bind to its private ingress.
-const host=process.env.POKENEXUS_BIND||'127.0.0.1';
+// Render must bind its assigned port on all interfaces. Keep loopback as
+// the default on ordinary private systems.
+const host=process.env.RENDER==='true'?'0.0.0.0':(process.env.POKENEXUS_BIND||'127.0.0.1');
 if(!['127.0.0.1','0.0.0.0'].includes(host))throw Error('Invalid bind');
-server.listen(port,host,()=>console.log('PokéNexus private relay ready on port '+port));
+
+// Read-only readiness endpoint for verifying the live image. No room data,
+// keys, or mutable API operations are exposed; /v1 retains its auth checks.
+const handle=server.listeners('request')[0];
+server.removeListener('request',handle);
+let ready=false;
+server.on('request',(req,res)=>{
+ if(req.method==='GET'&&req.url==='/healthz'){
+  res.writeHead(ready?200:503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,black2RareCandy:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
+ }
+ return handle(req,res);
+});
+server.listen(port,host,async()=>{
+ try{
+  // Exercise the real authenticated HTTP route on the bound instance.
+  const response=await fetch('http://127.0.0.1:'+port+'/v1',{method:'POST',headers:{'Content-Type':'application/json','x-pokenexus-relay':'1','x-pokenexus-access':key},body:JSON.stringify({op:'ping',data:{}}),signal:AbortSignal.timeout(5000)});
+  const pong=await response.json();
+  if(!response.ok||pong.service!=='pokenexus-relay'||pong.protocol!=='rc12'||pong.black2RareCandy!==1)throw Error('Nero 2: verifica HTTP relay fallita');
+  ready=true;
+  console.log('PokéNexus private relay ready on '+host+':'+port+' | '+release+' | black2RareCandy=1 | classic/randomized candy lobby self-test PASS | relay sha256='+relayHash);
+ }catch(e){console.error('PokéNexus relay readiness failed: '+e.message);process.exit(1);}
+});
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>server.close(()=>process.exit(0)));
