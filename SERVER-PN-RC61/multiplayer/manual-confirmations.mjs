@@ -21,7 +21,7 @@ const retainedSpecial=q=>['gift','egg'].includes(q.specialKind);
 const permanentFailure=(r,s,q)=>q.specialKind==='static'&&(q.captureFailed||q.skip||pairReasons(r,s,q.members).length>0||Object.values(q.finished).some(failed))||!!q.lossRequested;
 // Keep only individual identities of accidental catches, never a skipped pair or a species blacklist.
 export function rememberDiscard(s,q,legacy=false){
- for(const [id,m] of Object.entries(q.members)){if(!legacy&&q.finished?.[id]!=='caught')continue; if(!m.id)continue;const entries=(s.discarded??={})[id]??={};entries[m.id]=validId(m.identity)?m.identity:entries[m.id]??null;}
+ for(const [id,m] of Object.entries(q.members)){if(!legacy&&q.finished?.[id]!=='caught'&&!(q.lossRequested&&validId(m.identity)))continue; if(!m.id)continue;const entries=(s.discarded??={})[id]??={};entries[m.id]=validId(m.identity)?m.identity:entries[m.id]??null;}
 }
 export function discardedIdentity(s,id,key){return validId(key)&&Object.values(s.discarded?.[id]||{}).includes(key);}
 export function bindDiscarded(s,id,end,key){const entries=s.discarded?.[id];if(end.kind!=='wild'||!entries||!Object.hasOwn(entries,end.id)||!validId(key)||entries[end.id])return false;entries[end.id]=key;return true;}
@@ -35,7 +35,7 @@ function finish(r,s,q,now,result='caught',method=null){
  if(q.specialKind&&method!==null)fail('Gli incontri speciali non consumano i metodi del percorso');
  if(r.fixedRules&&consumes&&wild&&zone&&!method)fail('Scegli il metodo di cattura');
  if(result==='caught'&&s.pairs.length>=2000)fail('Registro pieno');
- if(consumes&&method!==null){if(!r.config.rules.onePerRoute||!zone||!['grass','tallGrass','water'].includes(method))fail('Metodo di cattura non valido');const k='z:'+zone.id,row=s.routes[k]??={name:zone.name,grass:false,tallGrass:false,water:false};if(r.fixedRules&&row[method])fail('Tentativo già consumato in questa zona');row[method]=true;s.activeRoute=zone.name;}
+ if(consumes&&method!==null){if(!r.config.rules.onePerRoute||!zone||!['grass','water'].includes(method))fail('Metodo di cattura non valido');const k='z:'+zone.id,row=s.routes[k]??={name:zone.name,grass:false,tallGrass:false,water:false};if(r.fixedRules&&row[method])fail('Tentativo già consumato in questa zona');row[method]=true;s.activeRoute=zone.name;}
  if(q.specialKind&&result!=='skipped'){const attempts=s.specialAttempts??=[];if(attempts.length>=2000)fail('Registro speciale pieno');attempts.push({id:q.id,kind:q.specialKind,result,zone,at:now});}
  if(result==='lost'){const losses=s.lostAttempts??=[];losses.push({id:q.id,result:'lost',at:now,members:structuredClone(q.members),zone,method});if(losses.length>2000)losses.shift();}
  if(result!=='caught'){rememberDiscard(s,q);const i=queue(s).indexOf(q);if(i>=0)queue(s).splice(i,1);s.revision++;discardExhaustedQueue(r,s);return;}

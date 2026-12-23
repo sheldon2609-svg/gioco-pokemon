@@ -3,7 +3,7 @@ import {createRelay} from './relay.mjs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-const release='20H.16b';
+const release='21.7';
 const key=process.env.POKENEXUS_RELAY_KEY;
 if(!/^[a-f0-9]{64}$/i.test(key||''))throw Error('Missing private POKENEXUS_RELAY_KEY (64 hex characters)');
 const port=Number(process.env.PORT||18768);
@@ -37,6 +37,21 @@ function verifyBlack2Candy(){
   ready(g,guestSha);
   for(const [who,sha] of [[h,hostSha],[g,guestSha]])call(who,'sync',{...caps,black2RomProof:{sha,cap:'black2-irei-exp-v1',candy:'black2-irei-candy-v1'}});
   if(call(h,'start').room.rareCandyEnabled!==true)throw Error('Nero 2: Caramelle Rare non conservate all’avvio');
+  // Exercise a complete wild loss in the same disposable room in both modes.
+  call(h,'tracker',{action:'enableWild',enabled:true});
+  const location={id:2,zone:11,name:'Percorso 1'};
+  const sync=(who,romSha,id,species,kind)=>call(who,'sync',{...caps,teamLive:{
+   version:1,captureFlow:1,game:'Nero 2',frame:1,sampleAge:0,romSha,
+   party:[{id,species,hp:8,maxHp:12,level:5,egg:false,types:['water']}],
+   context:{location,battle:false,records:kind?[{id,species,kind,location,types:['water']}]:[]}
+  }}).room;
+  const first=sync(h,hostSha,'1'.repeat(64),7,'caught');
+  const held=sync(h,hostSha,'2'.repeat(64),8,'caught');
+  const guest=sync(g,guestSha,'3'.repeat(64),9,null);
+  if(!first.ssRound||first.ssRound.id!==held.ssRound?.id||held.ssRound.slots[held.me].caught.species!==7)throw Error('Prenotazione cattura fallita');
+  const cmd=(who,v,op217)=>call(who,'tracker',{action:'ssRound',op217,method:'grass',revision:v.ssRevision,round:v.ssRound.id}).room;
+  const lost=cmd(h,cmd(g,guest,'fled'),'loss');
+  if(lost.ssRound||lost.ssPairs.length||lost.ssLosses.length!==1)throw Error('Esito fuga non confermato');
   let locked=false;try{call(h,'tracker',{action:'rareCandy',enabled:false});}catch(e){locked=e.status===409;}
   if(!locked)throw Error('Nero 2: scelta non bloccata dopo il primo avvio');
  }
@@ -57,7 +72,7 @@ let ready=false;
 server.on('request',(req,res)=>{
  if(req.method==='GET'&&req.url==='/healthz'){
   res.writeHead(ready?200:503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
-  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,black2RareCandy:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
+  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,black2RareCandy:ready?1:0,wildRound:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
  }
  return handle(req,res);
 });
@@ -68,7 +83,7 @@ server.listen(port,host,async()=>{
   const pong=await response.json();
   if(!response.ok||pong.service!=='pokenexus-relay'||pong.protocol!=='rc12'||pong.black2RareCandy!==1)throw Error('Nero 2: verifica HTTP relay fallita');
   ready=true;
-  console.log('PokéNexus private relay ready on '+host+':'+port+' | '+release+' | black2RareCandy=1 | classic/randomized candy lobby self-test PASS | relay sha256='+relayHash);
+  console.log('PokéNexus private relay ready on '+host+':'+port+' | '+release+' | black2RareCandy=1 | wildRound=1 | classic/randomized candy and capture self-tests PASS | relay sha256='+relayHash);
  }catch(e){console.error('PokéNexus relay readiness failed: '+e.message);process.exit(1);}
 });
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>server.close(()=>process.exit(0)));

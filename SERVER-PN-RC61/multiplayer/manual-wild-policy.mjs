@@ -1,15 +1,25 @@
 // The capture registry is shared; unknown methods must never be guessed.
-export const wildMethods=['grass','tallGrass','water'];
+export const wildMethods=['grass','water'];
 export const wildEnabled=(r,s)=>s.wildEnabled??!r.wildTracking;
 export function availableWildMethods(s,m){
  const row=m?.zone&&s.routes?.['z:'+m.zone.id];
- return wildMethods.filter(k=>(!m?.method||m.method===k)&&!row?.[k]);
+ const method=m?.method==='tallGrass'?'grass':m?.method;
+ return wildMethods.filter(k=>(!method||method===k)&&!row?.[k]&&!(k==='grass'&&row?.tallGrass));
 }
 export function exhaustedWild(r,s,m){return m?.kind==='wild'&&r.config.rules.onePerRoute&&m.zone&&!availableWildMethods(s,m).length;}
 export function ignoreWild(r,s,id,m,result,identity){
  if(m?.kind!=='wild'||s.pairs.some(q=>q.members[id]?.id===m.id)||s.lostAttempts?.some(q=>q.members[id]?.id===m.id))return false;
  const ignored=(s.ignoredWild??={})[id]??=[];
- const suppress=ignored.includes(m.id)||!wildEnabled(r,s)||exhaustedWild(r,s,m);
+ // Archive entries retain their own terminal updates. An unrelated cursor
+ // cannot displace a capture, start another row or change the reserved route.
+ const queued=(s.waitingPairs||[]).filter(q=>!q.specialKind&&!q.skip&&Object.values(q.members).every(v=>v.kind==='wild'));
+ const existing=queued.some(q=>q.members[id]?.id===m.id);
+ const own=s.pending?.[id],other=Object.entries(s.pending||{}).find(([k,v])=>k!==id&&v.kind==='wild')?.[1];
+ const locked=r.fixedRules&&!existing&&!s.rerollRequired?.[id]&&!s.blocked?.[id]&&(
+   queued.length>0||own?.kind==='wild'&&own.id!==m.id||
+   other?.zone&&m.zone&&other.zone.id!==m.zone.id||
+   other?.method&&m.method&&other.method!==m.method);
+ const suppress=locked||ignored.includes(m.id)||!wildEnabled(r,s)||exhaustedWild(r,s,m);
  if(!suppress)return false;
  if(!ignored.includes(m.id)){ignored.push(m.id);if(ignored.length>32)ignored.shift();s.revision++;}
  if(result==='caught'&&/^[a-f0-9]{16}$/.test(identity||''))((s.discarded??={})[id]??={})[m.id]=identity;

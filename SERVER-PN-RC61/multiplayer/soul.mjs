@@ -28,8 +28,8 @@ const terrains={grass:{slot:1,label:'Erba normale'},tallGrass:{slot:2,label:'Erb
 function encounterSlot(r,d){
  if(!text(d.route,60))die('Inserisci un percorso o codice condiviso');
  if(r.config.rules.captureByTerrain===true){
-  if(typeof d.terrain!=='string'||!Object.hasOwn(terrains,d.terrain))die('Seleziona erba normale, erba alta oppure acqua (Surf o pesca)');
-  if(r.emeraldAuto===true&&r.config.game==='Smeraldo'&&d.terrain==='tallGrass')die('Smeraldo usa due categorie: erba e acqua');
+  if(typeof d.terrain!=='string'||!Object.hasOwn(terrains,d.terrain))die(['Nero','Nero 2'].includes(r.config.game)?'Seleziona erba normale, erba alta oppure acqua (Surf o pesca)':'Seleziona erba oppure acqua (Surf o pesca)');
+  if(!['Nero','Nero 2'].includes(r.config.game)&&d.terrain==='tallGrass')die('Questo gioco usa due categorie: erba e acqua');
   const t=terrains[d.terrain];if(d.round!==undefined&&d.round!==t.slot)die('Categoria incontro non coerente');
   return {key:`${keyOf(d.route)}#${t.slot}`,label:`${d.route.trim()} · ${t.label}`,route:d.route.trim(),terrain:d.terrain};
  }
