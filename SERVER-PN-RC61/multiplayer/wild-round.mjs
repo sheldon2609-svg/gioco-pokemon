@@ -19,20 +19,73 @@ function remember(s,id,foe){
 }
 export function problem(r,q){
  const mons=Object.values(q?.slots||{}).map(v=>v.caught||v.foe).filter(Boolean);
- const seen=new Set((r.soul.ssPairs||[]).flatMap(x=>Object.values(x.members).map(m=>m.species)));
+ const seen=new Set([...(r.soul.ssSpecies||[]),...(r.soul.ssPairs||[]).flatMap(x=>Object.values(x.members).map(m=>m.species))]);
  if(mons.some(m=>seen.has(m.species))||new Set(mons.map(m=>m.species)).size!==mons.length)return 'Specie duplicata';
  if(mons.length===2&&mons[0].types?.[0]&&mons[0].types[0]===mons[1].types?.[0])return 'Stesso tipo primario';
  return null;
 }
+// A script match is only a suggestion. The host can still choose the
+// method. Two consistent signatures are needed to suggest a static pair.
+function staticHint(q){
+ const v=Object.values(q.slots);
+ return v.length>0&&v.every(x=>x.terrainHint==='static');
+}
+const canOpen=(r,e)=>methods(r).some(k=>!used(r,e.location,k))||
+ e.terrainHint==='static'&&!used(r,e.location,'static');
 export function roundView(r){
  const s=r.soul,q=s.ssRound;
- return {ssFlow:s.ssFlow===true,ssRevision:s.ssRevision||0,ssExcluded:s.ssExcluded||{},ssBaseline:s.ssBaseline||{},ssLosses:s.ssLosses||[],
-  ssRound:q?{...q,problem:problem(r,q),methods:methods(r).filter(k=>!used(r,q.location,k))}:null};
+ return {ssAuto:s.ssAuto===true,ssSpecies:s.ssSpecies||[],ssReroll:s.ssReroll??null,ssFlow:s.ssFlow===true,ssRevision:s.ssRevision||0,ssExcluded:s.ssExcluded||{},ssBaseline:s.ssBaseline||{},ssLosses:s.ssLosses||[],
+  ssRound:q?{...q,staticHint:staticHint(q),staticUsed:used(r,q.location,'static'),problem:problem(r,q),methods:methods(r).filter(k=>!used(r,q.location,k))}:null};
 }
-export function observeRound(r,p,team,added){
+function discardRound(r,q,reason){
+ const s=r.soul;
+ for(const [id,v] of Object.entries(q.slots))if(v.caught){
+  exclude(s,id,v.caught.id);
+  const old=s.ssRecords?.[id]?.find(x=>x.id===v.caught.id);if(old)old.excluded=true;
+ }
+ s.ssReroll={reason,waiting:r.players.map(x=>x.id)};
+ delete s.ssRound;
+}
+function syncSpecies(s,id,team){
+ let changed=false;
+ for(const pair of s.ssPairs||[]){
+  const member=pair.members[id],current=team.party.find(x=>x.id===member?.id);
+  if(!current||current.egg||!current.types?.length)continue;
+  if(current.species!==member.species||current.types.join()!==member.types?.join()){
+   s.ssSpecies=[...new Set([...(s.ssSpecies||[]),member.species,current.species])];
+   member.species=current.species;member.types=[...current.types];changed=true;
+  }
+ }
+ return changed;
+}
+export function observeRound(r,p,team,added,enabled=true){
  const s=r.soul,c=team?.context,id=p.id;
  if(!c||!s.ssFlow)return false;
  let q=s.ssRound,changed=false;
+ if(c.encounters&&!s.ssAuto){s.ssAuto=true;changed=true}
+ if(s.ssAuto&&syncSpecies(s,id,team))changed=true;
+ if(!enabled){
+  for(const e of c.encounters||[])if(fresh(r,id,e.foe)){remember(s,id,e.foe);changed=true}
+  return changed;
+ }
+ // Resolve each distinct opponent before the current cursor. Even an entire
+ // short encounter between two network ticks must reach the pending slot.
+ for(const e of c.encounters||[]){
+  const foe=e.foe;
+  if(fresh(r,id,foe)){
+   if(q&&problem(r,q)&&q.slots[id]&&q.location.id===e.location.id){
+    discardRound(r,q,problem(r,q));q=null;
+   }
+   remember(s,id,foe);changed=true;
+   if(!q&&canOpen(r,e))q=open(s,e.location);
+   if(q&&q.location.id===e.location.id&&!q.slots[id]&&!Object.values(q.slots).some(v=>v.loss))
+    q.slots[id]={foe,state:'active',terrainHint:e.terrainHint};
+  }
+  const v=q?.slots[id];
+  if(v?.foe?.id!==foe.id||v.caught||v.loss)continue;
+  if(e.result==='ko'||e.result==='fled'){v.detected=true;v.loss=e.result;v.state=e.result;changed=true;}
+  else if(foe.hp===0&&v.state!=='ko'){v.state='ko';changed=true;}
+ }
  const current=c.battle===true&&c.opponents?.length===1&&c.location?c.opponents[0]:null;
  const active=current&&(c.wild===true||current.id===q?.slots[id]?.foe?.id)?current:null;
 
@@ -43,9 +96,16 @@ export function observeRound(r,p,team,added){
    m.excluded=true;exclude(s,id,m.id);changed=true;continue;
   }
   if(m.source&&fresh(r,id,{id:m.source}))remember(s,id,{id:m.source});
+  if(!q&&!canOpen(r,m)){m.excluded=true;exclude(s,id,m.id);changed=true;continue;}
   if(!q)q=open(s,m.location);
   const slot=q.slots[id];
-  if(slot?.caught||slot?.loss||q.location.id!==m.location.id||
+  // The owned record may arrive after an inferred escape (nickname/PC
+  // delay). It can correct that specific opponent only until confirmation.
+  if(slot?.detected&&slot.loss==='fled'&&slot.foe?.id===m.source&&
+     slot.foe.species===m.species&&q.location.id===m.location.id){
+   delete slot.loss;delete slot.detected;
+  }
+  if(slot?.caught||slot?.loss||!slot&&Object.values(q.slots).some(v=>v.loss)||q.location.id!==m.location.id||
      slot?.foe&&slot.foe.species!==m.species||slot?.foe&&m.source&&m.source!==slot.foe.id){
    m.excluded=true;exclude(s,id,m.id);changed=true;continue;
   }
@@ -54,7 +114,7 @@ export function observeRound(r,p,team,added){
  if(active&&fresh(r,id,active)){
   remember(s,id,active);changed=true;
   if(!q&&methods(r).some(k=>!used(r,c.location,k)))q=open(s,c.location);
-  if(q&&q.location.id===c.location.id&&!q.slots[id]?.foe&&!q.slots[id]?.caught&&!q.slots[id]?.loss)
+  if(q&&!Object.values(q.slots).some(v=>v.loss)&&q.location.id===c.location.id&&!q.slots[id]?.foe&&!q.slots[id]?.caught&&!q.slots[id]?.loss)
    q.slots[id]={foe:active,state:'active'};
  }
  const side=q?.slots[id];
@@ -66,6 +126,16 @@ export function observeRound(r,p,team,added){
   if(next!==side.state){side.state=next;changed=true;}
  }
  if(side?.caught&&s.ssFainted?.[id]?.[side.caught.id]&&!side.loss){side.loss='ko';changed=true;}
+ if(s.ssAuto&&q){
+  if(s.ssReroll&&q.slots[id]&&s.ssReroll.waiting.includes(id)){
+   s.ssReroll.waiting=s.ssReroll.waiting.filter(x=>x!==id);changed=true;
+   if(!s.ssReroll.waiting.length)delete s.ssReroll;
+  }
+  const reason=problem(r,q);
+  if(reason&&Object.values(q.slots).every(v=>v.loss||v.caught)){
+   discardRound(r,q,reason);changed=true;
+  }
+ }
  if(changed)s.ssRevision=(s.ssRevision||0)+1;
  return changed;
 }
@@ -102,11 +172,12 @@ export function roundCommand(r,p,d,now,live,link){
   const reason=problem(r,q);
   if(d.op217==='reroll'){
    if(!reason)fail('Reroll consentito solo per incontri incompatibili');
+   if(s.ssAuto){discardRound(r,q,reason);s.ssRevision++;return;}
   }else if(d.op217==='ignore'){
    if(!methods(r).includes(d.method)||!used(r,q.location,d.method))fail('Il metodo non è esaurito');
   }else{
    if(reason)fail(reason+' · Reroll necessario');
-   if(!methods(r).includes(d.method)&&!(d.op217==='link'&&d.method==='static'))fail('Metodo non valido');
+   if(!methods(r).includes(d.method)&&!((d.op217==='link'||s.ssAuto&&d.op217==='loss')&&d.method==='static'))fail('Metodo non valido');
    if(used(r,q.location,d.method))fail('Metodo già utilizzato in questa zona');
    if(d.op217==='loss'&&lost){
     (s.ssLosses??=[]).push({id:q.id,location:q.location,method:d.method,at:now,members,result:'lost',
@@ -119,7 +190,7 @@ export function roundCommand(r,p,d,now,live,link){
    exclude(s,k,m.id);
    const record=s.ssRecords?.[k]?.find(v=>v.id===m.id);if(record)record.excluded=true;
   }
-  delete s.ssRound;
+  delete s.ssRound;delete s.ssReroll;
  }
  s.ssRevision=(s.ssRevision||0)+1;
 }

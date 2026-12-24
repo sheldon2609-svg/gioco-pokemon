@@ -3,7 +3,7 @@ import {createRelay} from './relay.mjs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-const release='22.0';
+const release='22.1';
 const key=process.env.POKENEXUS_RELAY_KEY;
 if(!/^[a-f0-9]{64}$/i.test(key||''))throw Error('Missing private POKENEXUS_RELAY_KEY (64 hex characters)');
 const port=Number(process.env.PORT||18768);
@@ -43,12 +43,23 @@ function verifyBlack2Candy(){
   const sync=(who,romSha,id,species,kind)=>call(who,'sync',{...caps,teamLive:{
    version:1,captureFlow:1,game:'Nero 2',frame:1,sampleAge:0,romSha,
    party:[{id,species,hp:8,maxHp:12,level:5,egg:false,types:['water']}],
-   context:{location,battle:false,records:kind?[{id,species,kind,location,types:['water']}]:[]}
+   context:{location,battle:false,encounters:[],records:kind?[{id,species,kind,location,types:['water']}]:[]}
   }}).room;
+  const wild=(who,romSha,id,species)=>{
+   const foe={id:id.repeat(64),species,level:5,hp:8,maxHp:12,types:['water']};
+   return call(who,'sync',{...caps,teamLive:{version:1,captureFlow:1,game:'Nero 2',
+    frame:1,sampleAge:0,romSha,party:[],context:{location,battle:true,wild:true,
+     opponents:[foe],encounters:[{foe,location,result:'active'}],records:[]}}}).room;
+  };
+  wild(h,hostSha,'4',7);
+  const conflict=wild(g,guestSha,'5',8);
+  if(!conflict.ssAuto||conflict.ssRound?.problem!=='Stesso tipo primario')throw Error('Conflitto live non rilevato');
+  const skipped=call(h,'tracker',{action:'ssRound',op217:'reroll',revision:conflict.ssRevision,round:conflict.ssRound.id}).room;
+  if(skipped.ssRound||skipped.ssLosses.length||skipped.ssReroll?.waiting.length!==2)throw Error('Skip non sincronizzato');
   const first=sync(h,hostSha,'1'.repeat(64),7,'caught');
   const held=sync(h,hostSha,'2'.repeat(64),8,'caught');
   const guest=sync(g,guestSha,'3'.repeat(64),9,null);
-  if(!first.ssRound||first.ssRound.id!==held.ssRound?.id||held.ssRound.slots[held.me].caught.species!==7)throw Error('Prenotazione cattura fallita');
+  if(!first.ssAuto||!first.ssRound||first.ssRound.id!==held.ssRound?.id||held.ssRound.slots[held.me].caught.species!==7)throw Error('Prenotazione cattura fallita');
   const cmd=(who,v,op217)=>call(who,'tracker',{action:'ssRound',op217,method:'grass',revision:v.ssRevision,round:v.ssRound.id}).room;
   const lost=cmd(h,cmd(g,guest,'fled'),'loss');
   if(lost.ssRound||lost.ssPairs.length||lost.ssLosses.length!==1)throw Error('Esito fuga non confermato');
@@ -82,7 +93,7 @@ let ready=false;
 server.on('request',(req,res)=>{
  if(req.method==='GET'&&req.url==='/healthz'){
   res.writeHead(ready?200:503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
-  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,runProtocol:ready?1:0,black2RareCandy:ready?1:0,wildRound:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
+  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,dsTracker221:ready?1:0,runProtocol:ready?1:0,black2RareCandy:ready?1:0,wildRound:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
  }
  return handle(req,res);
 });
@@ -91,9 +102,9 @@ server.listen(port,host,async()=>{
   // Exercise the real authenticated HTTP route on the bound instance.
   const response=await fetch('http://127.0.0.1:'+port+'/v1',{method:'POST',headers:{'Content-Type':'application/json','x-pokenexus-relay':'1','x-pokenexus-access':key},body:JSON.stringify({op:'ping',data:{}}),signal:AbortSignal.timeout(5000)});
   const pong=await response.json();
-  if(!response.ok||pong.service!=='pokenexus-relay'||pong.protocol!=='rc12'||pong.runProtocol!==1||pong.black2RareCandy!==1)throw Error('Nero 2: verifica HTTP relay fallita');
+  if(!response.ok||pong.service!=='pokenexus-relay'||pong.protocol!=='rc12'||pong.dsTracker221!==1||pong.runProtocol!==1||pong.black2RareCandy!==1)throw Error('Nero 2: verifica HTTP relay fallita');
   ready=true;
-  console.log('PokéNexus private relay ready on '+host+':'+port+' | '+release+' | black2RareCandy=1 | wildRound=1 | classic/randomized candy and capture self-tests PASS | Game Over + Restart Run PASS | relay sha256='+relayHash);
+  console.log('PokéNexus private relay ready on '+host+':'+port+' | '+release+' | black2RareCandy=1 | wildRound=1 | classic/randomized candy and capture self-tests PASS | Game Over + Restart Run PASS | DS tracker 22.1 PASS | relay sha256='+relayHash);
  }catch(e){console.error('PokéNexus relay readiness failed: '+e.message);process.exit(1);}
 });
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>server.close(()=>process.exit(0)));
