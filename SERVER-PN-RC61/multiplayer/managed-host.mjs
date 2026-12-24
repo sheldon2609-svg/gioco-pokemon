@@ -3,7 +3,7 @@ import {createRelay} from './relay.mjs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-const release='21.7';
+const release='22.0';
 const key=process.env.POKENEXUS_RELAY_KEY;
 if(!/^[a-f0-9]{64}$/i.test(key||''))throw Error('Missing private POKENEXUS_RELAY_KEY (64 hex characters)');
 const port=Number(process.env.PORT||18768);
@@ -14,7 +14,7 @@ if(!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid PORT');
 // credentials are touched. Fail readiness if the older command filter returns.
 function verifyBlack2Candy(){
  const H='a'.repeat(64),B='b'.repeat(64),protocol='rc12';
- const caps={classicSoulLinkClient:1,black2BootClient:1,black2TrackerClient:1,black2CapClient:1,black2CandyClient:1,rareCandyClient:1};
+ const caps={runClient:1,classicSoulLinkClient:1,black2BootClient:1,black2TrackerClient:1,black2CapClient:1,black2CandyClient:1,rareCandyClient:1};
  for(const randomized of [false,true]){
   const r=createRelay(),ping=r.execute('ping',{});
   if(ping.black2RareCandy!==1||ping.rareCandySupported!==1)throw Error('Nero 2: capability Caramelle Rare assente');
@@ -54,6 +54,16 @@ function verifyBlack2Candy(){
   if(lost.ssRound||lost.ssPairs.length||lost.ssLosses.length!==1)throw Error('Esito fuga non confermato');
   let locked=false;try{call(h,'tracker',{action:'rareCandy',enabled:false});}catch(e){locked=e.status===409;}
   if(!locked)throw Error('Nero 2: scelta non bloccata dopo il primo avvio');
+  const {runId}=call(h,'sync',caps).room;
+  if(!runId)throw Error('Game Over non attivo');
+  const loss=call(g,'sync',{...caps,runId,consoleOpen:true,wipe:{confirmed:true,count:1,sha:guestSha,epoch:null,runId}}).room;
+  if(loss.defeat?.loser!==loss.me)throw Error('Sconfitta non confermata');
+  for(const u of [h,g])call(u,'run',{command:'finish',closed:true,runId});
+  const next=call(h,'run',{command:'restart',runId}).room;
+  if(!next.restart||next.started||next.defeat||next.runId===runId||next.runSlot!==next.runId||
+     next.ssLosses.length||next.ssPairs.length||next.checkpoints.history.length||!next.rareCandyEnabled||
+     (randomized?!!next.rom:next.rom!==B))throw Error('Riavvio della run non riuscito');
+
  }
 }
 verifyBlack2Candy();
@@ -72,7 +82,7 @@ let ready=false;
 server.on('request',(req,res)=>{
  if(req.method==='GET'&&req.url==='/healthz'){
   res.writeHead(ready?200:503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
-  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,black2RareCandy:ready?1:0,wildRound:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
+  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,runProtocol:ready?1:0,black2RareCandy:ready?1:0,wildRound:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
  }
  return handle(req,res);
 });
@@ -81,9 +91,9 @@ server.listen(port,host,async()=>{
   // Exercise the real authenticated HTTP route on the bound instance.
   const response=await fetch('http://127.0.0.1:'+port+'/v1',{method:'POST',headers:{'Content-Type':'application/json','x-pokenexus-relay':'1','x-pokenexus-access':key},body:JSON.stringify({op:'ping',data:{}}),signal:AbortSignal.timeout(5000)});
   const pong=await response.json();
-  if(!response.ok||pong.service!=='pokenexus-relay'||pong.protocol!=='rc12'||pong.black2RareCandy!==1)throw Error('Nero 2: verifica HTTP relay fallita');
+  if(!response.ok||pong.service!=='pokenexus-relay'||pong.protocol!=='rc12'||pong.runProtocol!==1||pong.black2RareCandy!==1)throw Error('Nero 2: verifica HTTP relay fallita');
   ready=true;
-  console.log('PokéNexus private relay ready on '+host+':'+port+' | '+release+' | black2RareCandy=1 | wildRound=1 | classic/randomized candy and capture self-tests PASS | relay sha256='+relayHash);
+  console.log('PokéNexus private relay ready on '+host+':'+port+' | '+release+' | black2RareCandy=1 | wildRound=1 | classic/randomized candy and capture self-tests PASS | Game Over + Restart Run PASS | relay sha256='+relayHash);
  }catch(e){console.error('PokéNexus relay readiness failed: '+e.message);process.exit(1);}
 });
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>server.close(()=>process.exit(0)));
