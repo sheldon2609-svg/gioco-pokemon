@@ -39,7 +39,7 @@ for(const game of ['Nero','Nero 2','SoulSilver','Platino'])for(const random of [
   const {a,b,send}=ds(game,random),bad=mon('5',9,'water');
   const start=send(0,[],event(foe));
   assert.equal(start.ssAuto,true);assert.equal(start.ssRound.slots[a].state,'active');
-  assert.equal(start.ssRound.methods.includes('tallGrass'),game.startsWith('Nero'));
+  assert.equal(start.ssRound.methods.includes('tallGrass'),game==='Nero 2');
   assert.equal(send(1,[],event(bad)).ssRound.problem,'Stesso tipo primario');
   assert.equal(send(0,[],event(foe,'fled')).ssRound.problem,'Stesso tipo primario');
   const end=send(1,[],event(bad,'ko'));
@@ -60,7 +60,11 @@ for(const game of ['Nero','Nero 2','SoulSilver','Platino'])for(const random of [
   assert.equal(v.ssPairs[0].members[a].id,y.id);assert.equal(v.ssRound,null);
   assert.equal(send(0,[{...y,species:8}],{encounters:[]}).ssPairs[0].members[a].species,8);
   assert.equal(send(1,[{...mon('8'),hp:0,faintConfirmed:true}]).ssPairs[0].fainted[b],true);
-  const next=send(0,[],event(mon('9',7,'water')));
+  const duplicate=event(mon('9',7,'water'));
+  // Nero must ignore depleted grass; duplicate detection still applies
+  // on a genuinely different, available method.
+  if(game==='Nero'){assert.equal(send(0,[],duplicate).ssRound,null);duplicate.encounters[0]={...duplicate.encounters[0],foe:mon('a',7,'water'),terrainHint:'water'};duplicate.opponents=[duplicate.encounters[0].foe];}
+  const next=send(0,[],duplicate);
   assert.equal(next.ssRound.problem,'Specie duplicata');assert(!next.ssRound.methods.includes('grass'));
   assert.equal(command(0,'reroll').ssRound,null);
  });
@@ -107,7 +111,7 @@ for(const game of ['Nero','Nero 2','SoulSilver','Platino']){
   assert.equal(send(1,[],c).ssRound.staticHint,true);
   const v=command(0,'loss',{method:'static'});
   assert.equal(v.ssLosses[0].method,'static');
-  const next=send(0,[],event(x)).ssRound;assert(next.methods.includes('grass'));assert(next.methods.includes('water'));
+  const next=send(0,[],event(x)).ssRound;assert(next.methods.includes('grass'));assert.equal(next.methods.includes('water'),game!=='Nero');
   assert.equal(next.staticUsed,true);
  });
 }

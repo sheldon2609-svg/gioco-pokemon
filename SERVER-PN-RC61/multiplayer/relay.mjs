@@ -161,7 +161,7 @@ export function createRelay({file=null,now=Date.now,maxRooms=64,accessKey=null,r
  function executeCore(op,d){
   if(!d||typeof d!=='object')fail('Richiesta non valida');
   if(op==='tracker'&&d.debugLab===1)return debugLab(d);
-  if(op==='ping')return {blackTracker223:1,dsTracker221:1,runProtocol:1,soulSilverCap:1,soulSilverRareCandy:1,soulSilverRandom:1,soulSilverTrial:1,platinumBoot:1,blackBoot:1,black2Boot:1,black2Tracker:1,black2LevelCap:1,black2RareCandy:1,blackTracker:1,blackLevelCap:1,blackRareCandy:1,platinumRareCandy:1,classicSoulLink:1,fireRedManualCap:1,fireRedRareCandy:1,rareCandySupported:1,service:'pokenexus-relay',protocol:ROOM_PROTOCOL,levelCapManual:1,levelCapLive:1,suspendSupported:1,fireRedClassic:1,wildTrackingControl:1,manualTracker:12,checkpoints:1,lobbySetup:1,captureByTerrain:1,editableRules:1,partnerLive:1,emeraldAutoCaptures:1,...(recovery?{roomRecovery:1}:{})};
+  if(op==='ping')return {blackTracker224:1,blackTracker223:1,dsTracker221:1,runProtocol:1,soulSilverCap:1,soulSilverRareCandy:1,soulSilverRandom:1,soulSilverTrial:1,platinumBoot:1,blackBoot:1,black2Boot:1,black2Tracker:1,black2LevelCap:1,black2RareCandy:1,blackTracker:1,blackLevelCap:1,blackRareCandy:1,platinumRareCandy:1,classicSoulLink:1,fireRedManualCap:1,fireRedRareCandy:1,rareCandySupported:1,service:'pokenexus-relay',protocol:ROOM_PROTOCOL,levelCapManual:1,levelCapLive:1,suspendSupported:1,fireRedClassic:1,wildTrackingControl:1,manualTracker:12,checkpoints:1,lobbySetup:1,captureByTerrain:1,editableRules:1,partnerLive:1,emeraldAutoCaptures:1,...(recovery?{roomRecovery:1}:{})};
   if(op==='recover'){
    if(!recovery)fail('Recupero stanza non abilitato sul relay',409);
    if(rooms.has(d.code))fail('Stanza già presente: usa la riconnessione',409);

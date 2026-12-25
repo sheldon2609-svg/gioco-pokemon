@@ -28,7 +28,7 @@ for(const random of [false,true]){
  test('22.3 Nero '+(random?'random':'classic')+' · delayed native capture, double alternative, paired KO and route quota',()=>{
   const {x,y,send,cmd}=neroRoom(random);
   const x1=send(0,enc(a,'active',{terrainHint:'tallGrass',alternates:[a,b]})).ssRound;
-  send(1,enc(c));const waiting=send(0,enc(a,'active',{alternates:[a,b],capturePending:true})).ssRound;
+  send(1,enc(c,'active',{terrainHint:'tallGrass'}));const waiting=send(0,enc(a,'active',{alternates:[a,b],capturePending:true})).ssRound;
   assert.equal(waiting.slots[x].state,'capture-pending');assert.equal(waiting.id,x1.id);
   const caught=m('7',609,'ghost');
   assert.equal(send(0,cap(caught,b.id),[caught]).ssRound.slots[x].caught.id,caught.id);
@@ -38,7 +38,7 @@ for(const random of [false,true]){
   const paired=cmd('link',{method:'tallGrass'});assert.equal(paired.ssPairs[0].members[x].species,609);
   const dead=send(0,{},[{...caught,hp:0,faintConfirmed:true}]);assert.equal(dead.ssPairs[0].fainted[x],true);
   assert.equal(send(0,{},[caught]).ssPairs[0].fainted[x],true);
-  const next=send(1,enc(f));assert(!next.ssRound.methods.includes('tallGrass'));
+  assert.equal(send(1,enc(f,'active',{terrainHint:'tallGrass'})).ssRound,null);const next=send(1,enc(m('a',635,'dark'),'active',{terrainHint:'water'}));assert.deepEqual(next.ssRound.methods,['water']);
  });
  test('22.3 Nero '+(random?'random':'classic')+' · confirmed unspecified loss, late capture correction and irreversible confirmation',()=>{
   const {x,y,send,cmd}=neroRoom(random);
@@ -47,7 +47,7 @@ for(const random of [false,true]){
   const m2=m('8',609,'ghost');
   assert.equal(send(1,cap(m2,b.id),[m2]).ssRound.slots[y].caught.id,m2.id);
   assert.equal(cmd('link',{method:'grass'}).ssPairs.length,1);
-  send(0,enc(d));send(1,enc(f));assert.equal(send(0,enc(d,'lost')).ssRound.slots[x].loss,'lost');
+  send(0,enc(d,'active',{terrainHint:'water'}));send(1,enc(f,'active',{terrainHint:'water'}));assert.equal(send(0,enc(d,'lost',{terrainHint:'water'})).ssRound.slots[x].loss,'lost');
   assert.equal(cmd('loss',{method:'water'}).ssLosses.length,1);assert.equal(send(0,cap(m('9',7,'water'),d.id),[m('9',7,'water')]).ssRound,null);
  });
  test('22.3 Nero '+(random?'random':'classic')+' · alternative compatibility, malformed alternatives rejected, pending round protected',()=>{
@@ -59,3 +59,52 @@ for(const random of [false,true]){
   assert.equal(bad.slots[x].alternates,undefined);
  });
 }
+
+for(const random of [false,true])for(const result of ['caught','ko','fled','lost']){
+ test('22.4 Nero '+(random?'random':'classic')+' · '+result+' consumes only actual grass; repeats and alternate captures cannot create phantom rounds',()=>{
+  const {x,y,send,cmd}=neroRoom(random);
+  const event=(foe,method='grass',outcome='active',rest={})=>enc(outcome==='ko'?{...foe,hp:0}:foe,outcome,{terrainHint:method,...rest});
+  send(0,event(a));send(1,event(b));
+  const owned=m('7',620,'fighting'),guest=m('8',609,'ghost');
+  send(0,cap(owned,a.id),[owned]);
+  const pending=send(0,event(c),[owned]);assert.equal(pending.ssRound.slots[x].caught.id,owned.id);
+  if(result==='caught'){
+   send(1,cap(guest,b.id),[guest]);
+   assert.throws(()=>cmd('link',{method:'water'}),/metodo/i);
+   assert.throws(()=>cmd('link',{method:'static'}),/metodo/i);
+   cmd('link',{method:'grass'});
+  }else{
+   send(1,event(b,'grass',result));
+   assert.throws(()=>cmd('loss',{method:'tallGrass'}),/metodo/i);
+   cmd('loss',{method:'grass'});
+  }
+  const check=v=>{assert.equal(v.ssRound,null);assert.equal(v.ssPairs.length,result==='caught'?1:0);assert.equal(v.ssLosses.length,result==='caught'?0:1);};
+  check(send(0,event(d)));
+  check(send(1,event(e)));
+  check(send(0,event(c))); // same ID that appeared while capture was reserved
+  check(send(1,event(f,'grass','active',{alternates:[f,m('9',1,'grass')]})));
+  const extra=m('a',1,'grass');
+  const caught=send(1,{records:[{...extra,kind:'caught',source:'9'.repeat(64),location:z,terrainHint:'grass'}]},[extra]);
+  check(caught);assert(caught.ssExcluded[y].includes(extra.id));
+  check(send(0,enc(m('b',14,'bug')))); // unknown after grass is consumed
+  check(send(0,{battle:true,wild:true,opponents:[m('c',17,'normal')],encounters:[]}));
+  assert.throws(()=>cmd('open',{zone:z.id}),/metodi/);
+  const water=m('d',19,'normal'),wrong=m('e',21,'flying'),right=m('f',23,'poison');
+  const q=send(0,event(water,'water')).ssRound;assert.deepEqual(q.methods,['water']);
+  assert.equal(send(1,event(wrong,'grass')).ssRound.slots[y],undefined);
+  assert.equal(send(1,event(right,'tallGrass')).ssRound.slots[y],undefined);
+  // A new encounter by the partner on the reserved method is valid.
+  const final=m('0',30,'ground');assert.equal(send(1,event(final,'water')).ssRound.slots[y].foe.id,final.id);
+  cmd('ko');const v=cmd('loss',{method:'water'});assert.equal(v.ssLosses.at(-1).method,'water');
+  const tall=send(0,event(m('c',31,'ground'),'tallGrass'));assert.deepEqual(tall.ssRound.methods,['tallGrass']);
+  assert.equal(tall.ssRound.slots[x].terrainHint,'tallGrass');
+ });
+}
+test('22.4 Nero · already consumed grass is ignored even on first terminal-only sample; fresh route works',()=>{
+ const {send,cmd}=neroRoom();
+ send(0,enc(a,'fled',{terrainHint:'grass'}));cmd('loss',{method:'grass'});
+ const v=send(0,enc({...b,hp:0},'ko',{terrainHint:'grass'}));assert.equal(v.ssRound,null);
+ const next={...z,id:3,name:'Percorso 2'};
+ const w=send(0,{...enc(c,'active',{terrainHint:'grass'}),location:next,encounters:[{foe:c,location:next,result:'active',terrainHint:'grass'}]});
+ assert.equal(w.ssRound.location.id,next.id);assert.deepEqual(w.ssRound.methods,['grass']);
+});
