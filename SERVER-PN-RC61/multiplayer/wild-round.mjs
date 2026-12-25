@@ -12,16 +12,21 @@ const exclude=(s,id,key)=>{
  const list=(s.ssExcluded??={})[id]??=[];
  if(!list.includes(key))list.push(key);
 };
+const nero=r=>r.config.game==='Nero';
+const options=v=>v?.caught?[v.caught]:v?.alternates?.length?v.alternates:v?.foe?[v.foe]:[];
+const matches=(v,id)=>v?.foe?.id===id||v?.alternates?.some(m=>m.id===id);
 const open=(s,location)=>s.ssRound={id:uid(),location,slots:{}};
 const fresh=(r,id,foe)=>!(r.soul.ssSeenFoes?.[id]||[]).includes(foe.id);
 function remember(s,id,foe){
  const a=(s.ssSeenFoes??={})[id]??=[];a.push(foe.id);if(a.length>64)a.shift();
 }
 export function problem(r,q){
- const mons=Object.values(q?.slots||{}).map(v=>v.caught||v.foe).filter(Boolean);
+ const sides=Object.values(q?.slots||{}).map(options).filter(x=>x.length);
  const seen=new Set([...(r.soul.ssSpecies||[]),...(r.soul.ssPairs||[]).flatMap(x=>Object.values(x.members).map(m=>m.species))]);
- if(mons.some(m=>seen.has(m.species))||new Set(mons.map(m=>m.species)).size!==mons.length)return 'Specie duplicata';
- if(mons.length===2&&mons[0].types?.[0]&&mons[0].types[0]===mons[1].types?.[0])return 'Stesso tipo primario';
+ const combos=sides.reduce((a,b)=>a.flatMap(x=>b.map(y=>[...x,y])),[[]]);
+ const unique=combos.filter(mons=>!mons.some(m=>seen.has(m.species))&&new Set(mons.map(m=>m.species)).size===mons.length);
+ if(!unique.length)return 'Specie duplicata';
+ if(!unique.some(mons=>mons.length!==2||!mons[0].types?.[0]||mons[0].types[0]!==mons[1].types?.[0]))return 'Stesso tipo primario';
  return null;
 }
 // A script match is only a suggestion. The host can still choose the
@@ -73,18 +78,20 @@ export function observeRound(r,p,team,added,enabled=true){
  for(const e of c.encounters||[]){
   const foe=e.foe;
   if(fresh(r,id,foe)){
-   if(q&&problem(r,q)&&q.slots[id]&&q.location.id===e.location.id){
+   if(q&&problem(r,q)&&q.slots[id]&&q.location.id===e.location.id&&(!nero(r)||Object.values(q.slots).every(v=>v.loss||v.caught))){
     discardRound(r,q,problem(r,q));q=null;
    }
    remember(s,id,foe);changed=true;
    if(!q&&canOpen(r,e))q=open(s,e.location);
    if(q&&q.location.id===e.location.id&&!q.slots[id]&&!Object.values(q.slots).some(v=>v.loss))
-    q.slots[id]={foe,state:'active',terrainHint:e.terrainHint};
+    q.slots[id]={foe,state:'active',terrainHint:e.terrainHint,...(nero(r)&&e.alternates?{alternates:e.alternates}:{} )};
   }
   const v=q?.slots[id];
-  if(v?.foe?.id!==foe.id||v.caught||v.loss)continue;
-  if(e.result==='ko'||e.result==='fled'){v.detected=true;v.loss=e.result;v.state=e.result;changed=true;}
-  else if(foe.hp===0&&v.state!=='ko'){v.state='ko';changed=true;}
+  if(!matches(v,foe.id)||v.caught||v.loss)continue;
+  if(nero(r)&&e.alternates){const key=JSON.stringify(e.alternates);if(JSON.stringify(v.alternates)!==key){v.alternates=e.alternates;changed=true;}}
+  if(nero(r)&&e.capturePending&&v.state!=='capture-pending'){v.state='capture-pending';changed=true;}
+  if(e.result==='ko'||e.result==='fled'||nero(r)&&e.result==='lost'){v.detected=true;v.loss=e.result;v.state=e.result;changed=true;}
+  else if(!e.capturePending&&foe.hp===0&&(!v.alternates||v.alternates.every(m=>m.hp===0))&&v.state!=='ko'){v.state='ko';changed=true;}
  }
  const current=c.battle===true&&c.opponents?.length===1&&c.location?c.opponents[0]:null;
  const active=current&&(c.wild===true||current.id===q?.slots[id]?.foe?.id)?current:null;
@@ -92,7 +99,7 @@ export function observeRound(r,p,team,added,enabled=true){
  // A confirmed capture always wins over a cursor change within the same sample.
  for(const m of added){
   if(m.kind!=='caught'||!m.location||unavailable(r,id,m))continue;
-  if(m.source&&!fresh(r,id,{id:m.source})&&q?.slots[id]?.foe?.id!==m.source){
+  if(m.source&&!fresh(r,id,{id:m.source})&&!matches(q?.slots[id],m.source)){
    m.excluded=true;exclude(s,id,m.id);changed=true;continue;
   }
   if(m.source&&fresh(r,id,{id:m.source}))remember(s,id,{id:m.source});
@@ -101,17 +108,17 @@ export function observeRound(r,p,team,added,enabled=true){
   const slot=q.slots[id];
   // The owned record may arrive after an inferred escape (nickname/PC
   // delay). It can correct that specific opponent only until confirmation.
-  if(slot?.detected&&slot.loss==='fled'&&slot.foe?.id===m.source&&
-     slot.foe.species===m.species&&q.location.id===m.location.id){
+  if(slot?.detected&&['fled',...(nero(r)?['lost']:[])].includes(slot.loss)&&matches(slot,m.source)&&
+     options(slot).some(x=>x.species===m.species)&&q.location.id===m.location.id){
    delete slot.loss;delete slot.detected;
   }
   if(slot?.caught||slot?.loss||!slot&&Object.values(q.slots).some(v=>v.loss)||q.location.id!==m.location.id||
-     slot?.foe&&slot.foe.species!==m.species||slot?.foe&&m.source&&m.source!==slot.foe.id){
+     slot?.foe&&!options(slot).some(x=>x.species===m.species)||slot?.foe&&m.source&&!matches(slot,m.source)){
    m.excluded=true;exclude(s,id,m.id);changed=true;continue;
   }
-  q.slots[id]={...slot,caught:structuredClone(m),state:'caught'};changed=true;
+  q.slots[id]={...slot,...(nero(r)&&slot?.alternates&&m.source?{foe:slot.alternates.find(x=>x.id===m.source)??slot.foe}:{}),caught:structuredClone(m),state:'caught'};changed=true;
  }
- if(active&&fresh(r,id,active)){
+ if(active&&fresh(r,id,active)&&!matches(q?.slots[id],active.id)){
   remember(s,id,active);changed=true;
   if(!q&&methods(r).some(k=>!used(r,c.location,k)))q=open(s,c.location);
   if(q&&!Object.values(q.slots).some(v=>v.loss)&&q.location.id===c.location.id&&!q.slots[id]?.foe&&!q.slots[id]?.caught&&!q.slots[id]?.loss)
@@ -120,8 +127,8 @@ export function observeRound(r,p,team,added,enabled=true){
  const side=q?.slots[id];
  if(side&&!side.caught&&!side.loss){
   // Never interpret absent packets, an unknown battle flag or a new foe as a confirmed loss.
-  if(side.state==='ko'&&c.battle===false){side.loss='ko';changed=true;}
-  const next=active&&active.id===side.foe?.id&&active.hp===0?'ko':
+  if(side.state==='ko'&&c.battle===false&&!side.alternates){side.loss='ko';changed=true;}
+  const next=side.state==='capture-pending'?'capture-pending':active&&active.id===side.foe?.id&&active.hp===0&&!side.alternates?'ko':
    side.state==='ko'?'ko':c.battle===false||active&&active.id!==side.foe?.id?'ended':c.battle===null&&side.state==='active'?'uncertain':active&&side.foe?.id===active.id?'active':side.state;
   if(next!==side.state){side.state=next;changed=true;}
  }
