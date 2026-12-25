@@ -3,7 +3,7 @@ import {createRelay} from './relay.mjs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-const release='22.4';
+const release='22.5';
 const key=process.env.POKENEXUS_RELAY_KEY;
 if(!/^[a-f0-9]{64}$/i.test(key||''))throw Error('Missing private POKENEXUS_RELAY_KEY (64 hex characters)');
 const port=Number(process.env.PORT||18768);
@@ -79,34 +79,43 @@ function verifyBlack2Candy(){
 }
 verifyBlack2Candy();
 // Exercise the new Nero wire format in isolated rooms before readiness.
-function verifyBlack224(){
+function verifyBlack225(game){
  const H='a'.repeat(64),B='b'.repeat(64),protocol='rc12';
- const caps={classicSoulLinkClient:1,blackBootClient:1,blackTrackerClient:1};
+ const caps={classicSoulLinkClient:1,blackBootClient:1,blackTrackerClient:1,black2BootClient:1,black2TrackerClient:1};
  const r=createRelay(),h=r.execute('create',{pending:true,manualTracker:true,wildTracking:true,protocol,engineHash:H,name:'Health host',capacity:2,rules:{sharedFaint:true,onePerRoute:true,duplicates:true,typeClause:true}});
  const g=r.execute('join',{code:h.room.code,name:'Health guest',protocol,engineHash:H});
  const call=(who,op,data={})=>r.execute(op,{code:h.room.code,token:who.token,...data}).room;
  for(const u of [h,g])call(u,'sync',caps);
- const cfg=call(h,'configure',{config:{game:'Nero',baseSha:B,protocol,engineHash:H,mode:'classic'}}).config;
+ const cfg=call(h,'configure',{config:{game,baseSha:B,protocol,engineHash:H,mode:'classic'}}).config;
  for(const u of [h,g])call(u,'ready',{sha:B,baseSha:B,crc:'732bc6dc',engineHash:H,fingerprint:cfg.fingerprint});
  const [a,b]=call(h,'start').players.map(p=>p.id);call(h,'tracker',{action:'enableWild',enabled:true});
  const location={id:2,zone:11,name:'Percorso 1'},mon=(key,species,type)=>({id:key.repeat(64),species,types:[type],level:5,hp:15,maxHp:20,egg:false});
  const x=mon('1',620,'fighting'),y=mon('2',609,'ghost'),z=mon('3',25,'electric'),c=mon('4',609,'ghost');let frame=10;
- const send=(u,context,party=[])=>call(u,'sync',{...caps,teamLive:{version:1,game:'Nero',captureFlow:1,romSha:B,frame:++frame,sampleAge:0,party,context:{location,battle:false,records:[],...context}}});
+ const send=(u,context,party=[])=>call(u,'sync',{...caps,teamLive:{version:1,game,captureFlow:1,romSha:B,frame:++frame,sampleAge:0,party,context:{location,battle:false,records:[],...context}}});
  const enc=(foe,result='active',rest={})=>({encounters:[{foe,location,result,...rest}],battle:result==='active',wild:result==='active',opponents:[foe]});
- send(h,enc(x,'active',{alternates:[x,y],terrainHint:'tallGrass'}));send(g,enc(z,'active',{terrainHint:'tallGrass'}));
- const pending=send(h,enc(x,'active',{alternates:[x,y],capturePending:true}));if(pending.ssRound?.slots[a]?.state!=='capture-pending')throw Error('Nero: cattura non riservata');
- const caught=send(h,{records:[{...c,kind:'caught',source:y.id,location}]},[c]);
- if(caught.ssRound?.slots[a]?.caught?.id!==c.id)throw Error('Nero: seconda cattura lotta doppia non riconosciuta');
- const lost=send(g,enc(z,'lost',{terrainHint:'tallGrass'}));if(lost.ssRound?.slots[b]?.loss!=='lost')throw Error('Nero: esito non riconosciuto');
+ const double={battle:true,wild:true,doubleBattle:true,opponents:[x,y],encounters:[{foe:x,location,result:'active',terrainHint:'tallGrass',doubleBattle:true},{foe:y,location,result:'active',terrainHint:'tallGrass',doubleBattle:true}]};
+ if(send(h,double).ssRound)throw Error(game+': incontro doppio aperto');
+ const initial=send(g,enc(z,'active',{terrainHint:'tallGrass'})).ssRound;
+ const guest=mon('8',25,'electric');
+ const held=send(g,{records:[{...guest,kind:'caught',source:z.id,location,terrainHint:'tallGrass'}]},[guest]);
+ if(held.ssRound?.slots[b]?.caught?.id!==guest.id)throw Error(game+': cattura del compagno non riservata');
+ const caught=send(h,{records:[{...c,kind:'caught',source:y.id,location,doubleBattle:true}]},[c]);
+ if(caught.ssRound?.id!==initial.id||caught.ssRound.slots[a]||caught.ssRound.slots[b]?.caught?.id!==guest.id||caught.ssReroll||!caught.ssExcluded[a]?.includes(c.id)||caught.ssLosses.length)throw Error(game+': skip individuale non rispettato');
+ const next=mon('5',7,'water');
+ const fresh=send(h,enc(next,'active',{terrainHint:'tallGrass'}));
+ if(fresh.ssRound?.id!==initial.id||fresh.ssRound.slots[a]?.foe?.id!==next.id)throw Error(game+': erba alta consumata dallo skip');
+ const lost=send(h,enc({...next,hp:0},'ko',{terrainHint:'tallGrass'}));
+ if(lost.ssRound?.slots[a]?.loss!=='ko')throw Error(game+': KO singolo non riconosciuto');
  const done=call(h,'tracker',{action:'ssRound',op217:'loss',method:'tallGrass',round:lost.ssRound.id,revision:lost.ssRevision});
- if(done.ssRound||done.ssPairs.length||done.ssLosses.length!==1||!done.ssExcluded[a]?.includes(c.id))throw Error('Nero: perdita condivisa non registrata');
- const next=mon('5',7,'water'),other=mon('6',1,'grass');
- if(send(h,enc(next,'active',{terrainHint:'tallGrass'})).ssRound)throw Error('Nero: metodo esaurito riaperto');
- if(send(g,enc(other,'active',{terrainHint:'tallGrass'})).ssRound)throw Error('Nero: metodo esaurito riaperto dal compagno');
- const wet=send(h,enc(mon('7',8,'water'),'active',{terrainHint:'water'}));
- if(wet.ssRound?.methods?.join()!=='water')throw Error('Nero: metodo effettivo non rispettato');
+ if(done.ssRound||done.ssPairs.length||done.ssLosses.length!==1||!done.ssExcluded[b]?.includes(guest.id))throw Error(game+': perdita condivisa non registrata');
+ if(game==='Nero'){
+  const other=mon('6',1,'grass');
+  if(send(g,enc(other,'active',{terrainHint:'tallGrass'})).ssRound)throw Error('Nero: metodo esaurito riaperto dal compagno');
+  const wet=send(h,enc(mon('7',8,'water'),'active',{terrainHint:'water'}));
+  if(wet.ssRound?.methods?.join()!=='water')throw Error('Nero: metodo effettivo non rispettato');
+ }
 }
-verifyBlack224();
+verifyBlack225('Nero');verifyBlack225('Nero 2');
 
 const relayHash=createHash('sha256').update(readFileSync(new URL('./relay.mjs',import.meta.url))).digest('hex');
 const {server}=createRelay({accessKey:key,recoveryKey:process.env.POKENEXUS_RECOVERY_KEY,file:path.resolve(process.env.POKENEXUS_DATA_DIR||'data','rooms.json')});
@@ -123,7 +132,7 @@ let ready=false;
 server.on('request',(req,res)=>{
  if(req.method==='GET'&&req.url==='/healthz'){
   res.writeHead(ready?200:503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
-  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,blackTracker224:ready?1:0,blackTracker223:ready?1:0,dsTracker221:ready?1:0,runProtocol:ready?1:0,black2RareCandy:ready?1:0,wildRound:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
+  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,blackTracker225:ready?1:0,blackTracker224:ready?1:0,blackTracker223:ready?1:0,dsTracker221:ready?1:0,runProtocol:ready?1:0,black2RareCandy:ready?1:0,wildRound:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
  }
  return handle(req,res);
 });
@@ -132,9 +141,9 @@ server.listen(port,host,async()=>{
   // Exercise the real authenticated HTTP route on the bound instance.
   const response=await fetch('http://127.0.0.1:'+port+'/v1',{method:'POST',headers:{'Content-Type':'application/json','x-pokenexus-relay':'1','x-pokenexus-access':key},body:JSON.stringify({op:'ping',data:{}}),signal:AbortSignal.timeout(5000)});
   const pong=await response.json();
-  if(!response.ok||pong.service!=='pokenexus-relay'||pong.protocol!=='rc12'||pong.blackTracker224!==1||pong.dsTracker221!==1||pong.runProtocol!==1||pong.black2RareCandy!==1)throw Error('Nero 2: verifica HTTP relay fallita');
+  if(!response.ok||pong.service!=='pokenexus-relay'||pong.protocol!=='rc12'||pong.blackTracker225!==1||pong.dsTracker221!==1||pong.runProtocol!==1||pong.black2RareCandy!==1)throw Error('Nero 2: verifica HTTP relay fallita');
   ready=true;
-  console.log('PokéNexus private relay ready on '+host+':'+port+' | '+release+' | black2RareCandy=1 | wildRound=1 | classic/randomized candy and capture self-tests PASS | Game Over + Restart Run PASS | DS tracker 22.1 + Nero 22.4 PASS | relay sha256='+relayHash);
+  console.log('PokéNexus private relay ready on '+host+':'+port+' | '+release+' | black2RareCandy=1 | wildRound=1 | classic/randomized candy and capture self-tests PASS | Game Over + Restart Run PASS | DS tracker 22.1 + Nero/Nero 2 22.5 double skip PASS | relay sha256='+relayHash);
  }catch(e){console.error('PokéNexus relay readiness failed: '+e.message);process.exit(1);}
 });
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>server.close(()=>process.exit(0)));

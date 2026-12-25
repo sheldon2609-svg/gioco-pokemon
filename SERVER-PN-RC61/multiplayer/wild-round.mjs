@@ -13,6 +13,38 @@ const exclude=(s,id,key)=>{
  if(!list.includes(key))list.push(key);
 };
 const nero=r=>r.config.game==='Nero';
+const gen5=r=>nero(r)||r.config.game==='Nero 2';
+const doubleSeen=(r,id,source)=>!!source&&(r.soul.ssDoubleFoes?.[id]||[]).includes(source);
+// Only the player who found two wilds must reroll. Record the original
+// opposing identities before the cursor or the caught record can open a slot.
+function skipDoubles(r,id,c,added){
+ if(!gen5(r))return false;
+ const s=r.soul,ids=new Set(),ownedIds=new Set();
+ if(c.doubleBattle||c.battle===true&&c.wild===true&&c.opponents?.length>1)for(const m of c.opponents||[])ids.add(m.id);
+ for(const e of c.encounters||[])if(e.doubleBattle||e.alternates?.length>1){ids.add(e.foe.id);for(const m of e.alternates||[])ids.add(m.id);}
+ for(const m of [...added,...(c.records||[])])if(m.kind==='caught'&&m.doubleBattle){ownedIds.add(m.id);if(m.source)ids.add(m.source);}
+ let changed=false;
+ if(ids.size){
+  const list=(s.ssDoubleFoes??={})[id]??=[];
+  for(const key of ids)if(!list.includes(key)){list.push(key);remember(s,id,{id:key});changed=true;}
+  if(list.length>512)list.splice(0,list.length-512);
+ }
+ const q=s.ssRound,v=q?.slots[id];
+ const skip=m=>m?.kind==='caught'&&(m.doubleBattle||ownedIds.has(m.id)||doubleSeen(r,id,m.source));
+ if(v&&(doubleSeen(r,id,v.foe?.id)||v.alternates?.some(m=>doubleSeen(r,id,m.id))||skip(v.caught))){
+  if(v.caught){exclude(s,id,v.caught.id);const old=s.ssRecords?.[id]?.find(m=>m.id===v.caught.id);if(old){old.excluded=true;old.doubleBattle=true;}}
+  delete q.slots[id];
+  if(!Object.keys(q.slots).length)delete s.ssRound;
+  else if(nero(r)){delete q.method;const method=roundMethod(q);if(method)q.method=method;}
+  changed=true;
+ }
+ // Capture stays a real owned Pokémon, but can never count as a link,
+ // a loss, a gift or a second wild attempt. Preserve prior confirmed pairs.
+ for(const m of s.ssRecords?.[id]||[])if(skip(m)&&!(s.ssPairs||[]).some(pair=>pair.members[id]?.id===m.id)){
+  if(!m.excluded||!m.doubleBattle){m.excluded=true;m.doubleBattle=true;exclude(s,id,m.id);changed=true;}
+ }
+ return changed;
+}
 const options=v=>v?.caught?[v.caught]:v?.alternates?.length?v.alternates:v?.foe?[v.foe]:[];
 const matches=(v,id)=>!!id&&(v?.foe?.id===id||v?.alternates?.some(m=>m.id===id));
 const open=(s,location)=>s.ssRound={id:uid(),location,slots:{}};
@@ -83,8 +115,10 @@ function syncSpecies(s,id,team){
 }
 export function observeRound(r,p,team,added,enabled=true){
  const s=r.soul,c=team?.context,id=p.id;
- if(!c||!s.ssFlow)return false;
- let q=s.ssRound,changed=clearExhausted(r,q);if(changed)q=null;
+ if(!c)return false;
+ let changed=skipDoubles(r,id,c,added);
+ if(!s.ssFlow){if(changed)s.ssRevision=(s.ssRevision||0)+1;return changed;}
+ let q=s.ssRound;if(clearExhausted(r,q)){q=null;changed=true;}
  if(c.encounters&&!s.ssAuto){s.ssAuto=true;changed=true}
  if(s.ssAuto&&syncSpecies(s,id,team))changed=true;
  if(!enabled){
@@ -95,6 +129,7 @@ export function observeRound(r,p,team,added,enabled=true){
  // short encounter between two network ticks must reach the pending slot.
  for(const e of c.encounters||[]){
   const foe=e.foe;
+  if(gen5(r)&&(e.doubleBattle||doubleSeen(r,id,foe.id)))continue;
   if(fresh(r,id,foe)){
    if(nero(r)&&!q&&!known(e)&&!quota(r,e))continue;
    if(q&&problem(r,q)&&q.slots[id]&&q.location.id===e.location.id&&(!nero(r)||Object.values(q.slots).every(v=>v.loss||v.caught))){
@@ -122,7 +157,7 @@ export function observeRound(r,p,team,added,enabled=true){
 
  // A confirmed capture always wins over a cursor change within the same sample.
  for(const m of added){
-  if(m.kind!=='caught'||!m.location||unavailable(r,id,m))continue;
+  if(m.kind!=='caught'||!m.location||unavailable(r,id,m)||gen5(r)&&(m.doubleBattle||doubleSeen(r,id,m.source)))continue;
   if(m.source&&!fresh(r,id,{id:m.source})&&!matches(q?.slots[id],m.source)){
    m.excluded=true;exclude(s,id,m.id);changed=true;continue;
   }
@@ -143,7 +178,7 @@ export function observeRound(r,p,team,added,enabled=true){
   }
   lock(r,q,recordMethod);q.slots[id]={...slot,...(nero(r)&&slot?.alternates&&m.source?{foe:slot.alternates.find(x=>x.id===m.source)??slot.foe}:{}),caught:structuredClone(m),state:'caught'};changed=true;
  }
- if(active&&(!nero(r)||!Array.isArray(c.encounters))&&fresh(r,id,active)&&!matches(q?.slots[id],active.id)){
+ if(active&&(!gen5(r)||!c.doubleBattle&&!doubleSeen(r,id,active.id))&&(!nero(r)||!Array.isArray(c.encounters))&&fresh(r,id,active)&&!matches(q?.slots[id],active.id)){
   remember(s,id,active);changed=true;
   if(!q&&canOpen(r,{location:c.location}))q=begin(r,{location:c.location});
   if(q&&admissible(r,{location:c.location},q)&&!Object.values(q.slots).some(v=>v.loss)&&q.location.id===c.location.id&&!q.slots[id]?.foe&&!q.slots[id]?.caught&&!q.slots[id]?.loss)
@@ -178,7 +213,7 @@ export function roundCommand(r,p,d,now,live,link){
  if(d.revision!==(s.ssRevision||0)||d.round!==(q?.id??null))fail('Tentativo aggiornato. Controlla il tracker.');
  const side=q?.slots[id];
  if(d.op217==='open'){
-  if(nero(r)&&s.ssAuto||!z||q||d.zone!==z.id||!methods(r).some(k=>!used(r,z,k)))fail('Verifica il percorso e i metodi disponibili');
+  if(gen5(r)&&live?.context?.doubleBattle||nero(r)&&s.ssAuto||!z||q||d.zone!==z.id||!methods(r).some(k=>!used(r,z,k)))fail('Verifica il percorso e i metodi disponibili');
   const v=open(s,z);
   const foe=live.context.battle===true&&live.context.opponents?.length===1?live.context.opponents[0]:null;
   v.slots[id]={state:'active',...(foe?{foe}:{})};
@@ -188,7 +223,7 @@ export function roundCommand(r,p,d,now,live,link){
   const m=live.party.find(m=>m.id===d.mon);
   const list=(s.ssRecords??={})[id]??=[],old=list.find(x=>x.id===d.mon);
   if(!m||m.hp<=0||!m.types?.length||s.ssFainted?.[id]?.[m.id]||unavailable(r,id,m)||
-    old&&(!['caught','obtained'].includes(old.kind)||old.location?.id!==z.id||unavailable(r,id,old)||old.species!==m.species)||
+    old&&(old.doubleBattle||doubleSeen(r,id,old.source)||!['caught','obtained'].includes(old.kind)||old.location?.id!==z.id||unavailable(r,id,old)||old.species!==m.species)||
     side?.foe&&side.foe.species!==m.species||!old&&list.length>=256)fail('Cattura non verificabile o già utilizzata');
   if(nero(r)&&s.ssAuto&&(!side||!roundMethod(q)||used(r,q.location,roundMethod(q))||known(old)&&known(old)!==roundMethod(q)))fail('Cattura non verificabile per questo metodo');
   const member=old||{id:m.id,species:m.species,types:m.types,kind:'caught',location:z,manual:true};
