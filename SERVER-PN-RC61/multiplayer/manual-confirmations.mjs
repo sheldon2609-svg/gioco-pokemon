@@ -1,3 +1,4 @@
+import {shinyIdentity} from './shiny-bonus.mjs';
 import {availableWildMethods,discardExhaustedQueue,ignoreUnknownUsed} from './manual-wild-policy.mjs';
 import {obtainedSet,reconcileSpecies} from './manual-species.mjs';
 // FIX 11: preserve encounter identities independently of the live cursor.
@@ -100,7 +101,7 @@ export function repairLink(r,s,d,now){
  for(const p of r.players){
   const key=d.members[p.id],m=s.teams?.[p.id]?.find(m=>m.identity===key);
   if(!ownedId(s,key)||!m)fail('Pokémon non presente nella squadra');
-  if(discardedIdentity(s,p.id,key)||(s.specialPending?.[p.id]||[]).some(e=>e.identity===key)||[...s.pairs,...queue(s),{members:s.pending}].some(q=>q.members[p.id]?.identity===key))fail('Pokémon già associato a una coppia');
+  if(shinyIdentity(r,p.id,key)||discardedIdentity(s,p.id,key)||(s.specialPending?.[p.id]||[]).some(e=>e.identity===key)||[...s.pairs,...queue(s),{members:s.pending}].some(q=>q.members[p.id]?.identity===key))fail('Pokémon già associato a una coppia');
   members[p.id]={...m,kind:'wild',level:null,zone:null};
  }
  if(pairReasons(r,s,members).length)fail(pairReasons(r,s,members).join(' · '));

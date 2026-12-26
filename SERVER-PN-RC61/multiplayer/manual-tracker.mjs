@@ -1,3 +1,4 @@
+import {observeShiny,shinyReserved} from './shiny-bonus.mjs';
 import {wildEnabled,ignoreWild} from './manual-wild-policy.mjs';
 import {archiveReady,updateArchived,waitingView,confirmWaiting,repairLink,skipLive,terminal,failed,rememberDiscard,bindDiscarded,pairReasons,loseLive} from './manual-confirmations.mjs';
 import {observeSpecial,specialView,specialCompatibility} from './manual-special.mjs';
@@ -24,7 +25,7 @@ export function manualView(r,now){const s=state(r),rules=r.config.rules,players=
  const failedAttempt=!!(r.fixedRules&&s.failedValid);if(s.lossRequested||mons.every(m=>m.kind==='wild')&&Object.values(s.finished||{}).some(failed))reasons.push(failedAttempt?'Tentativo fallito · cattura persa':'Incontro fallito · reroll');
  const full=players.length===r.capacity&&mons.length===r.capacity,blocked=Object.keys(s.blocked).length>0||Object.keys(s.rerollRequired||{}).length>0;
  return {version:12,wildEnabled:wildEnabled(r,s),lostAttempts:s.lostAttempts||[],rerollRequired:s.rerollRequired||{},specialPending:specialView(s),specialCompatibility:specialCompatibility(r,s),specialAttempts:s.specialAttempts||[],eggs:s.eggs||{},failedAttempt,duplicateByPlayer:Object.fromEntries(players.map(p=>[p.id,!!(rules.duplicates&&s.active?.[p.id]&&used.has(s.active[p.id].species))])),waitingPairs:waitingView(r,s),team:teamView(r,s,now),pending:s.pending,active:s.active||{},finished:s.finished||{},outcomes:s.outcomes||{},zones:s.zones||{},zone:s.captureZone||s.zones?.[r.host]||null,pairs:s.pairs,routes:s.routes,activeRoute:s.activeRoute??null,revision:s.revision,blocked:s.blocked,skipRequested:!!s.skipRequested,status:reasons.length||blocked?'invalid':full?'valid':'waiting',reasons:reasons.length?reasons:blocked?['Attesa dei nuovi incontri']:[],};}
-export function observeManual(r,p,value){const m=cleanEncounter(value);if(!m)return false;const s=state(r),revision=s.revision;if(ignoreWild(r,s,p.id,m))return s.revision!==revision;if(s.seen[p.id]===m.id)return false;s.seen[p.id]=m.id;s.pending[p.id]=m;delete s.blocked[p.id];if(m.kind==='wild'&&s.rerollRequired?.[p.id]&&s.rerollRequired[p.id]!==m.id)delete s.rerollRequired[p.id];s.revision++;
+export function observeManual(r,p,value){const m=cleanEncounter(value);if(!m)return false;const s=state(r),revision=s.revision;if(shinyReserved(r,p.id,m.id)||ignoreWild(r,s,p.id,m))return s.revision!==revision;if(s.seen[p.id]===m.id)return false;s.seen[p.id]=m.id;s.pending[p.id]=m;delete s.blocked[p.id];if(m.kind==='wild'&&s.rerollRequired?.[p.id]&&s.rerollRequired[p.id]!==m.id)delete s.rerollRequired[p.id];s.revision++;
  const v=manualView(r);if(m.kind!=='starter'&&r.config.rules.sharedReroll&&r.players.length===r.capacity&&r.players.every(x=>s.pending[x.id])&&!v.failedAttempt&&v.reasons.some(x=>x!=='Attesa dei nuovi incontri')&&!Object.keys(s.blocked).length&&!Object.keys(s.rerollRequired||{}).length){s.rerollRequired=Object.fromEntries(r.players.map(x=>[x.id,s.pending[x.id].id]));for(const x of r.players)s.blocked[x.id]=true;}
  return true;}
 export function observeManualState(r,p,value,now=Date.now()){
@@ -37,7 +38,8 @@ export function observeManualState(r,p,value,now=Date.now()){
  if(marked(rawM))manualSpecial.push({...rawM,kind:'static',result:'active'});
  if(marked(rawEnd))manualSpecial.push({...rawEnd,kind:'static',result,identity:value.ended.identity});
  const rev=s.revision;const oldDiscard=s.discarded?.[id]?.[rawEnd?.id];
- const ignoredEnd=ignoreWild(r,s,id,rawEnd,result,value?.ended?.identity);
+ if(observeShiny(r,p,marked(rawM)||value?.active?.kind!=='wild'?null:rawM,rawEnd?.kind==='wild'&&{...rawEnd,result,identity:value.ended.identity},now))changed=true;
+ const ignoredEnd=shinyReserved(r,id,rawEnd?.id)||ignoreWild(r,s,id,rawEnd,result,value?.ended?.identity);
  // Short fights at high speed can fall entirely between two relay polls.
  // Reconstruct only a validated missing side, never a new standalone round.
  if(r.fixedRules&&!ignoredEnd&&!marked(rawEnd)&&rawEnd?.kind==='wild'&&terminal(result)&&
@@ -45,7 +47,7 @@ export function observeManualState(r,p,value,now=Date.now()){
     ![...s.pairs,...(s.waitingPairs||[]),...(s.lostAttempts||[])].some(q=>q.members[id]?.id===rawEnd.id)){
   changed=observeManual(r,p,rawEnd)||changed;
  }
- const ignoredM=ignoreWild(r,s,id,rawM);
+ const ignoredM=shinyReserved(r,id,rawM?.id)||ignoreWild(r,s,id,rawM);
  if(s.revision!==rev||oldDiscard!==s.discarded?.[id]?.[rawEnd?.id])changed=true;
  // A suppressed sample must not erase a separate valid pending encounter.
  const m=marked(rawM)||ignoredM?null:rawM,end=marked(rawEnd)||ignoredEnd?null:rawEnd;

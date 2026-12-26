@@ -1,5 +1,6 @@
 // One persistent DS wild attempt per room. Only sanitized telemetry enters here.
 // Opponent identifiers and owned identifiers are distinct after a capture.
+import {observeDsShiny,shinyReserved} from './shiny-bonus.mjs';
 import {randomBytes} from 'node:crypto';
 const uid=()=>randomBytes(12).toString('hex');
 const fail=message=>{throw Object.assign(Error(message),{status:409})};
@@ -123,11 +124,12 @@ function syncSpecies(s,id,team){
  }
  return changed;
 }
-export function observeRound(r,p,team,added,enabled=true){
+export function observeRound(r,p,team,added,enabled=true,now=Date.now()){
  const s=r.soul,c=team?.context,id=p.id;
  if(!c)return false;
  let changed=skipDoubles(r,id,c,added);
  if(!s.ssFlow){if(changed)s.ssRevision=(s.ssRevision||0)+1;return changed;}
+ if(enabled&&(p.shinyClient||s.shinyBonus)&&observeDsShiny(r,p,team,added,now))changed=true;
  let q=s.ssRound;if(clearExhausted(r,q)){q=null;changed=true;}
  if(c.encounters&&!s.ssAuto){s.ssAuto=true;changed=true}
  if(s.ssAuto&&syncSpecies(s,id,team))changed=true;
@@ -139,6 +141,7 @@ export function observeRound(r,p,team,added,enabled=true){
  // short encounter between two network ticks must reach the pending slot.
  for(const e of c.encounters||[]){
   const foe=e.foe;
+  if(shinyReserved(r,id,foe.id))continue;
   if(gen5(r)&&(e.doubleBattle||doubleSeen(r,id,foe.id)))continue;
   if(fresh(r,id,foe)){
    if(bindMethod(r)&&!q&&!known(e)&&!quota(r,e))continue;
@@ -167,6 +170,7 @@ export function observeRound(r,p,team,added,enabled=true){
 
  // A confirmed capture always wins over a cursor change within the same sample.
  for(const m of added){
+  if(shinyReserved(r,id,m.source))continue;
   if(m.kind!=='caught'||!m.location||unavailable(r,id,m)||gen5(r)&&(m.doubleBattle||doubleSeen(r,id,m.source)))continue;
   if(m.source&&!fresh(r,id,{id:m.source})&&!matches(q?.slots[id],m.source)){
    m.excluded=true;exclude(s,id,m.id);changed=true;continue;
@@ -188,7 +192,7 @@ export function observeRound(r,p,team,added,enabled=true){
   }
   lock(r,q,recordMethod);q.slots[id]={...slot,...(nero(r)&&slot?.alternates&&m.source?{foe:slot.alternates.find(x=>x.id===m.source)??slot.foe}:{}),caught:structuredClone(m),state:'caught'};changed=true;
  }
- if(active&&(!gen5(r)||!c.doubleBattle&&!doubleSeen(r,id,active.id))&&(!bindMethod(r)||!Array.isArray(c.encounters))&&fresh(r,id,active)&&!matches(q?.slots[id],active.id)){
+ if(active&&!shinyReserved(r,id,active.id)&&(!gen5(r)||!c.doubleBattle&&!doubleSeen(r,id,active.id))&&(!bindMethod(r)||!Array.isArray(c.encounters))&&fresh(r,id,active)&&!matches(q?.slots[id],active.id)){
   remember(s,id,active);changed=true;
   if(!q&&canOpen(r,{location:c.location}))q=begin(r,{location:c.location});
   if(q&&admissible(r,{location:c.location},q)&&!Object.values(q.slots).some(v=>v.loss)&&q.location.id===c.location.id&&!q.slots[id]?.foe&&!q.slots[id]?.caught&&!q.slots[id]?.loss)
