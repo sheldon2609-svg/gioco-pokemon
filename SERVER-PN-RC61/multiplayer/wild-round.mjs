@@ -158,7 +158,7 @@ export function observeRound(r,p,team,added,enabled=true){
    if(v.terrainHint!==known(e)){v.terrainHint=known(e);lock(r,q,e);changed=true;}
   }
   if(nero(r)&&e.alternates){rememberEncounter(s,id,e);const key=JSON.stringify(e.alternates);if(JSON.stringify(v.alternates)!==key){v.alternates=e.alternates;changed=true;}}
-  if(nero(r)&&e.capturePending&&v.state!=='capture-pending'){v.state='capture-pending';changed=true;}
+  if(gen5(r)&&e.capturePending&&v.state!=='capture-pending'){v.state='capture-pending';changed=true;}
   if(e.result==='ko'||e.result==='fled'||nero(r)&&e.result==='lost'){v.detected=true;v.loss=e.result;v.state=e.result;changed=true;}
   else if(!e.capturePending&&foe.hp===0&&(!v.alternates||v.alternates.every(m=>m.hp===0))&&v.state!=='ko'){v.state='ko';changed=true;}
  }
