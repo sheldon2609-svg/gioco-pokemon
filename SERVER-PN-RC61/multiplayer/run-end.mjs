@@ -29,6 +29,22 @@ export function acceptWipe(r,p,d){
 }
 export function runCommand(r,p,d,now){
  check(r.runId&&r.runId===d.runId,'Richiesta di un’altra run');
+ if(d.command==='change-game'){
+  check(p.id===r.host,'Solo l’host può cambiare ROM',403);
+  check(r.fixedRules&&r.runSlot&&!r.started&&!r.restart&&!r.pendingConfig&&!r.suspended&&!r.defeat&&!restoreLocked(r)&&!r.checkpoints?.pending,'Cambio ROM non disponibile');
+  const {protocol,engineHash,rules}=r.config;
+  r.config={game:'Da configurare',engine:'zx',seedMode:'independent',protocol,engineHash,rules};
+  r.pendingConfig=true;r.rom=r.baseRom=null;r.rareCandyEnabled=false;
+  r.manualTracker=true;r.wildTracking=r.lobbyWildTracking??true;
+  r.runId=id();r.runSlot=r.runId;
+  r.soul=newSoul();r.events=[];r.seen=[];delete r.checkpoints;
+  for(const x of r.players){
+   x.ready=x.snapshot=x.capStatus=x.restoreReady=null;
+   x.manualConnected=x.checkpointReady=false;
+   delete x.seed;delete x.generationId;
+  }
+  return;
+ }
  if(d.command==='cancel-restart'){
   check(p.id===r.host,'Solo l’host può tornare alla lobby',403);
   check(!r.started&&r.restart,'Riavvio non in corso');

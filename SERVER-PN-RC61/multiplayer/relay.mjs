@@ -185,6 +185,7 @@ export function createRelay({file=null,now=Date.now,maxRooms=64,accessKey=null,r
   if(op==='run'){
    const next=structuredClone(r),member=next.players.find(x=>x.id===p.id);
    runCommand(next,member,d,now());
+   if(d.command==='change-game')for(const x of next.players)assignSeed(next,x);
    rooms.set(r.code,next);
    try{save();}catch(e){rooms.set(r.code,r);throw e;}
    if(next.runId!==r.runId){
@@ -291,6 +292,7 @@ export function createRelay({file=null,now=Date.now,maxRooms=64,accessKey=null,r
    }
    if(c.protocol!==ROOM_PROTOCOL||c.engineHash!==r.config.engineHash)fail('Motore incompatibile');
    if(r.fixedRules&&!['Smeraldo','Rosso Fuoco'].includes(c.game)&&!(c.game==='SoulSilver'&&c.trial===true)&&!(c.game==='Platino'&&c.platinumBoot===true)&&!(c.game==='Nero'&&c.blackBoot===true)&&!(c.game==='Nero 2'&&c.black2Boot===true))fail('Gioco non disponibile nelle nuove SoulLink');
+   r.lobbyWildTracking=r.wildTracking;
    // The pending lobby may already have a manual cap; FireRed uses it as display-only.
    if(c.game==='Platino'){if(!p.platinumManualCapClient)delete r.soul.manualLevelCap;r.rareCandyEnabled=false;r.manualTracker=false;r.wildTracking=false;}
    if(c.game==='Nero'||c.black2Boot===true){delete r.soul.manualLevelCap;r.rareCandyEnabled=false;r.manualTracker=false;r.wildTracking=false;}

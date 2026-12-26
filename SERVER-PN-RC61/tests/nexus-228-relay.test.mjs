@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync,renameSync,writeFileSync,unlinkSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {createRelay} from '../multiplayer/relay.mjs';
+const engineHash='a'.repeat(64),baseSha='b'.repeat(64),protocol='rc12';
+const caps={classicSoulLinkClient:1,runClient:1,rareCandyClient:1};
+function room(file=null,mixed=false){
+ let relay=createRelay({file});
+ const h=relay.execute('create',{pending:true,manualTracker:true,wildTracking:true,protocol,engineHash,name:'A',capacity:2,rules:{sharedFaint:true,onePerRoute:true,duplicates:true,typeClause:true}});
+ const code=h.room.code,g=relay.execute('join',{code,name:'B',protocol,engineHash});
+ const call=(i,op,data={})=>relay.execute(op,{code,token:[h,g][i].token,...data}).room;
+ call(0,'sync',caps);call(1,'sync',{...caps,runClient:mixed?0:1});
+ const c=call(0,'configure',{config:{game:'Smeraldo',baseSha,protocol,engineHash,mode:'classic'}}).config;
+ for(const i of [0,1])call(i,'ready',{sha:baseSha,baseSha,crc:'a0aec80a',engineHash,fingerprint:c.fingerprint});
+ const initial=call(0,'start');
+ const sync=(i,id=initial.runId)=>call(i,'sync',{...caps,runId:id,consoleOpen:true});
+ const loss=(i=0,id=initial.runId)=>call(i,'sync',{...caps,runId:id,consoleOpen:true,wipe:{confirmed:true,count:1,sha:baseSha,epoch:null,runId:id}});
+ const cmd=(i,command='finish',id=initial.runId)=>call(i,'run',{command,runId:id,closed:true});
+ return {initial,sync,loss,cmd,call,reload:()=>{relay=createRelay({file})}};
+}
+test('22.8 change-game persists across relay restarts',t=>{
+ const dir=mkdtempSync(path.join(tmpdir(),'nx228-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const {initial,cmd,loss,reload,sync,call}=room(path.join(dir,'state.json'));
+ loss();cmd(0);cmd(1);
+ const lobby=cmd(0,'lobby'),pending=cmd(0,'change-game',lobby.runId);
+ reload();
+ const guest=sync(1,pending.runId);
+ assert.equal(guest.code,initial.code);assert.equal(guest.configured,false);
+ assert.equal(guest.runId,pending.runId);assert.ok(guest.players.every(p=>!p.ready));
+ assert.throws(()=>cmd(0,'change-game',lobby.runId),/altra run/);
+ const config={game:'Rosso Fuoco',protocol,engineHash,mode:'classic',baseSha:'c'.repeat(64)};
+ const runId=pending.runId;
+ assert.throws(()=>call(1,'configure',{config,runId}),/host/);
+ const r=call(0,'configure',{config,runId});
+ reload();
+ assert.equal(sync(1,runId).config.game,config.game);
+ for(const i of [0,1])call(i,'ready',{runId,sha:config.baseSha,baseSha:config.baseSha,crc:'73a72167',engineHash,fingerprint:r.config.fingerprint});
+ assert.ok(call(0,'start',{runId}).started);
+});
