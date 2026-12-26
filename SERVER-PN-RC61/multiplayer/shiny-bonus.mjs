@@ -160,8 +160,8 @@ export function commandShiny(r,p,d,now){
   take(r,other.id,cursor(r,other.id,now));
   return;
  }
- if(p.id!==r.host)fail('Solo l’host può confermare la coppia');
  const q=r.soul.shinyBonus?.current;
+ if(p.id!==r.host&&(d.action!=='loseShiny'||q?.owner!==p.id))fail('Solo l’host può confermare la coppia; il titolare del bonus può chiuderlo');
  if(!q||q.id!==d.pairId)fail('Coppia Shiny non più attiva');
  if(d.action==='confirmShiny'){
   if(!shinyView(r,now).ready)fail('Attendi entrambe le catture accertate');

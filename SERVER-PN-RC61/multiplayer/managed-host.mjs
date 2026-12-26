@@ -3,7 +3,7 @@ import {createRelay} from './relay.mjs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-const release='22.10';
+const release='22.10.1';
 const key=process.env.POKENEXUS_RELAY_KEY;
 if(!/^[a-f0-9]{64}$/i.test(key||''))throw Error('Missing private POKENEXUS_RELAY_KEY (64 hex characters)');
 const port=Number(process.env.PORT||18768);
@@ -192,6 +192,13 @@ function verifyShiny229(game){
  send(g,y,true);send(h,x);send(h,x,true);
  const t=call(h,'tracker',{action:'confirmShiny',pairId:q.id}).manualTracker;
  if(t.pairs.length!==1||t.pairs[0].shinyOwner!==b||Object.keys(t.routes).length||t.waitingPairs.length)throw Error(game+' shiny ledger');
+ const next=mon('6',1,'grass');
+ if(!send(g,next).shinyBonus?.candidates[b])throw Error(game+' guest second Shiny missing');
+ const loss=call(g,'tracker',{action:'markShiny',encounterId:next.id}).shinyBonus.current;
+ const closed=call(g,'tracker',{action:'loseShiny',pairId:loss.id,abandon:true});
+ if(closed.shinyBonus.current||Object.keys(closed.manualTracker.routes).length||closed.manualTracker.pairs.length!==1)
+  throw Error(game+' guest Shiny closure failed');
+
 }
 for(const game of ['Smeraldo','Rosso Fuoco','SoulSilver','Platino','Nero','Nero 2'])verifyShiny229(game);
 
