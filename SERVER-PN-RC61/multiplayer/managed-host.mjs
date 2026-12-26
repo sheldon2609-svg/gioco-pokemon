@@ -3,7 +3,7 @@ import {createRelay} from './relay.mjs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-const release='22.9';
+const release='22.10';
 const key=process.env.POKENEXUS_RELAY_KEY;
 if(!/^[a-f0-9]{64}$/i.test(key||''))throw Error('Missing private POKENEXUS_RELAY_KEY (64 hex characters)');
 const port=Number(process.env.PORT||18768);
@@ -166,6 +166,11 @@ function verifyShiny229(game){
  const cfg=call(h,'configure',{config:{game,baseSha,protocol,engineHash,mode:'classic'}}).config;
  const g=r.execute('join',{code:h.room.code,name:'Health guest',protocol,engineHash,...caps});
  call(g,'sync',caps);
+ if(h.room.allowSharedPrimary!==false||
+    !call(h,'tracker',{action:'sharedPrimary',enabled:true}).allowSharedPrimary||
+    !call(g,'sync',caps).allowSharedPrimary||
+    call(h,'tracker',{action:'sharedPrimary',enabled:false}).allowSharedPrimary!==false)
+   throw Error(game+' shared primary lobby failed');
  const crc=({'Smeraldo':'a0aec80a','Rosso Fuoco':'73a72167','SoulSilver':'0041ae66'})[game]||'732bc6dc';
  for(const u of [h,g])call(u,'ready',{sha:baseSha,baseSha,crc,engineHash,fingerprint:cfg.fingerprint});
  const [a,b]=call(h,'start').players.map(p=>p.id);
@@ -205,7 +210,7 @@ let ready=false;
 server.on('request',(req,res)=>{
  if(req.method==='GET'&&req.url==='/healthz'){
   res.writeHead(ready?200:503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
-  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,shinyClause:ready?1:0,black2Pending227:ready?1:0,sharedTracker226:ready?1:0,blackTracker225:ready?1:0,blackTracker224:ready?1:0,blackTracker223:ready?1:0,dsTracker221:ready?1:0,runProtocol:ready?1:0,black2RareCandy:ready?1:0,wildRound:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
+  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,sharedPrimary:ready?1:0,shinyClause:ready?1:0,black2Pending227:ready?1:0,sharedTracker226:ready?1:0,blackTracker225:ready?1:0,blackTracker224:ready?1:0,blackTracker223:ready?1:0,dsTracker221:ready?1:0,runProtocol:ready?1:0,black2RareCandy:ready?1:0,wildRound:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
  }
  return handle(req,res);
 });
@@ -216,7 +221,7 @@ server.listen(port,host,async()=>{
   const pong=await response.json();
   if(!response.ok||pong.service!=='pokenexus-relay'||pong.protocol!=='rc12'||pong.shinyClause!==1||pong.sharedTracker226!==1||pong.blackTracker225!==1||pong.dsTracker221!==1||pong.runProtocol!==1||pong.black2RareCandy!==1)throw Error('Nero 2: verifica HTTP relay fallita');
   ready=true;
-  console.log('PokéNexus private relay ready on '+host+':'+port+' | '+release+' | black2RareCandy=1 | wildRound=1 | classic/randomized candy and capture self-tests PASS | Game Over + Restart Run PASS | DS tracker 22.1 + Nero/Nero 2 22.5 double skip PASS | four DS shared trackers 22.6 PASS | IREI 22.7 pending PASS | Shiny Clause 22.9 6/6 PASS | relay sha256='+relayHash);
+  console.log('PokéNexus private relay ready on '+host+':'+port+' | '+release+' | black2RareCandy=1 | wildRound=1 | classic/randomized candy and capture self-tests PASS | Game Over + Restart Run PASS | DS tracker 22.1 + Nero/Nero 2 22.5 double skip PASS | four DS shared trackers 22.6 PASS | IREI 22.7 pending PASS | sharedPrimary 22.10 PASS | Shiny Clause 22.9 6/6 PASS | relay sha256='+relayHash);
  }catch(e){console.error('PokéNexus relay readiness failed: '+e.message);process.exit(1);}
 });
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>server.close(()=>process.exit(0)));

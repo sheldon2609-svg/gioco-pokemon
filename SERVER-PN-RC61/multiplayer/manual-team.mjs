@@ -28,4 +28,20 @@ export function teamView(r,s,now){const cap=levelCapView(r);const teams=visible(
  if(pair.result==='pending')for(const message of pairReasons(r,s,pair.members))reasons.push({code:'pendingRule',message});
  const present=Object.values(members).map(m=>m.mon).filter(Boolean),current=Object.values(members).map(m=>m.mon||m.expected).filter(Boolean);if(r.config.rules.typeClause&&new Set(current.map(m=>m.primary)).size!==current.length)reasons.push({code:'pairType'});if(r.fixedRules&&pair.result==='caught'&&new Set(current.map(m=>m.species)).size!==current.length)reasons.push({code:'pairSpecies'});rows.push({id:'pair:'+id,...(pair.shinyOwner?{shinyOwner:pair.shinyOwner}:{}),members,reasons,status:reasons.length?'invalid':pair.result==='pending'?'pending':present.length===players.length?'valid':'waiting'});}
  for(const p of players)for(const m of teams[p.id]||[]){if(linked.has(p.id+':'+m.identity))continue;const members=Object.fromEntries(players.map(x=>[x.id,{mon:x.id===p.id?m:null,expected:null,state:x.id===p.id?'present':'unbound'}]));const dead=r.config.rules.sharedFaint&&s.faintedIdentities?.[p.id]?.[m.identity]===true,failed=discardedIdentity(s,p.id,m.identity),special=r.soul.shinyBonus?.current?.members[p.id]?.identity===m.identity||(s.specialPending?.[p.id]||[]).some(e=>e.identity===m.identity);const reasons=[{code:dead?'sharedFaint':failed?'lostPair':special?'specialPending':'unlinked',player:p.id}];if(cap.enabled&&Number.isInteger(m.level)&&m.level>cap.limit)reasons.push({code:'levelCap',player:p.id,limit:cap.limit,level:m.level});if(r.config.rules.typeClause&&dupes[p.id][m.primary]>1)reasons.push({code:'duplicate',player:p.id,type:m.primary});rows.push({id:(failed?'lost:':special?'special:':'mon:')+p.id+':'+m.identity,members,reasons,status:!dead&&!failed&&special&&reasons.length===1?'pending':'invalid'});}
+ // Evaluate only the displayed party. Never change encounter eligibility or the ledger.
+ if(known&&r.fixedRules&&r.allowSharedPrimary===false&&players.length===2){
+  const occupied=new Map();
+  // Rows follow teamOrder, independently of party-slot order or who is viewing.
+  for(const row of rows){
+   if(row.status!=='valid')continue;
+   const live=players.map(p=>[p.id,row.members[p.id].mon]);
+   if(live.some(([,m])=>!m?.primary||m.egg||m.hp===0))continue;
+   for(const [player,m] of live){
+    const owner=occupied.get(m.primary);
+    if(owner&&owner!==player)row.reasons.push({code:'sharedPrimary',player,type:m.primary});
+   }
+   if(row.reasons.length)row.status='invalid';
+   else for(const [player,m] of live)occupied.set(m.primary,player);
+  }
+ }
  return {known,counts:Object.fromEntries(players.map(p=>[p.id,teams[p.id]?.length??null])),rows};}
