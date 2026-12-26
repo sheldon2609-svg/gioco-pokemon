@@ -2,6 +2,7 @@ import {availableWildMethods,discardExhaustedQueue,ignoreUnknownUsed} from './ma
 import {obtainedSet,reconcileSpecies} from './manual-species.mjs';
 // FIX 11: preserve encounter identities independently of the live cursor.
 const validId=x=>typeof x==='string'&&/^[a-f0-9]{16}$/.test(x);
+const ownedId=(s,key)=>s?.ds===true?typeof key==='string'&&/^[a-f0-9]{64}$/.test(key):validId(key);
 const fail=s=>{throw Object.assign(Error(s),{status:409});};
 const queue=s=>s.waitingPairs??=[];
 const full=(r,m)=>r.players.length===r.capacity&&r.players.every(p=>m[p.id]);
@@ -13,7 +14,7 @@ export function pairReasons(r,s,members){
  if(new Set(mons.map(m=>m.kind)).size>1)reasons.push('Categorie di incontro diverse');
  return reasons;
 }
-const complete=(r,q)=>full(r,q.members)&&r.players.every(p=>validId(q.members[p.id]?.identity)&&['caught','selected'].includes(q.finished[p.id]));
+const complete=(r,q)=>full(r,q.members)&&r.players.every(p=>ownedId(r.soul?.manualTracker,q.members[p.id]?.identity)&&['caught','selected'].includes(q.finished[p.id]));
 export const terminal=v=>['caught','selected','ko','fled','lost'].includes(v);
 export const failed=v=>['ko','fled','lost'].includes(v);
 const done=(r,q)=>full(r,q.members)&&r.players.every(p=>terminal(q.finished[p.id]));
@@ -23,7 +24,7 @@ const permanentFailure=(r,s,q)=>q.specialKind==='static'&&(q.captureFailed||q.sk
 export function rememberDiscard(s,q,legacy=false){
  for(const [id,m] of Object.entries(q.members)){if(!legacy&&q.finished?.[id]!=='caught'&&!(q.lossRequested&&validId(m.identity)))continue; if(!m.id)continue;const entries=(s.discarded??={})[id]??={};entries[m.id]=validId(m.identity)?m.identity:entries[m.id]??null;}
 }
-export function discardedIdentity(s,id,key){return validId(key)&&Object.values(s.discarded?.[id]||{}).includes(key);}
+export function discardedIdentity(s,id,key){return ownedId(s,key)&&Object.values(s.discarded?.[id]||{}).includes(key);}
 export function bindDiscarded(s,id,end,key){const entries=s.discarded?.[id];if(end.kind!=='wild'||!entries||!Object.hasOwn(entries,end.id)||!validId(key)||entries[end.id])return false;entries[end.id]=key;return true;}
 const reset=s=>{s.pending={};s.finished={};s.blocked={};s.skipRequested=false;s.failedValid=false;s.lossRequested=false;s.rerollEligible={};s.revision++;};
 function finish(r,s,q,now,result='caught',method=null){
@@ -35,7 +36,7 @@ function finish(r,s,q,now,result='caught',method=null){
  if(q.specialKind&&method!==null)fail('Gli incontri speciali non consumano i metodi del percorso');
  if(r.fixedRules&&consumes&&wild&&zone&&!method)fail('Scegli il metodo di cattura');
  if(result==='caught'&&s.pairs.length>=2000)fail('Registro pieno');
- if(consumes&&method!==null){if(!r.config.rules.onePerRoute||!zone||!['grass','water'].includes(method))fail('Metodo di cattura non valido');const k='z:'+zone.id,row=s.routes[k]??={name:zone.name,grass:false,tallGrass:false,water:false};if(r.fixedRules&&row[method])fail('Tentativo già consumato in questa zona');row[method]=true;s.activeRoute=zone.name;}
+ if(consumes&&method!==null){if(!r.config.rules.onePerRoute||!zone||!['grass','water',...(s.dsTall?['tallGrass']:[])].includes(method))fail('Metodo di cattura non valido');const k='z:'+zone.id,row=s.routes[k]??={name:zone.name,grass:false,tallGrass:false,water:false};if(r.fixedRules&&row[method])fail('Tentativo già consumato in questa zona');row[method]=true;s.activeRoute=zone.name;}
  if(q.specialKind&&result!=='skipped'){const attempts=s.specialAttempts??=[];if(attempts.length>=2000)fail('Registro speciale pieno');attempts.push({id:q.id,kind:q.specialKind,result,zone,at:now});}
  if(result==='lost'){const losses=s.lostAttempts??=[];losses.push({id:q.id,result:'lost',at:now,members:structuredClone(q.members),zone,method});if(losses.length>2000)losses.shift();}
  if(result!=='caught'){rememberDiscard(s,q);const i=queue(s).indexOf(q);if(i>=0)queue(s).splice(i,1);s.revision++;discardExhaustedQueue(r,s);return;}
@@ -98,7 +99,7 @@ export function repairLink(r,s,d,now){
  const members={};
  for(const p of r.players){
   const key=d.members[p.id],m=s.teams?.[p.id]?.find(m=>m.identity===key);
-  if(!validId(key)||!m)fail('Pokémon non presente nella squadra');
+  if(!ownedId(s,key)||!m)fail('Pokémon non presente nella squadra');
   if(discardedIdentity(s,p.id,key)||(s.specialPending?.[p.id]||[]).some(e=>e.identity===key)||[...s.pairs,...queue(s),{members:s.pending}].some(q=>q.members[p.id]?.identity===key))fail('Pokémon già associato a una coppia');
   members[p.id]={...m,kind:'wild',level:null,zone:null};
  }

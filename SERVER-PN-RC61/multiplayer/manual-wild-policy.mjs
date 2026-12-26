@@ -1,10 +1,11 @@
 // The capture registry is shared; unknown methods must never be guessed.
 export const wildMethods=['grass','water'];
+const methodsFor=s=>s.dsTall?['grass','tallGrass','water']:wildMethods;
 export const wildEnabled=(r,s)=>s.wildEnabled??!r.wildTracking;
 export function availableWildMethods(s,m){
  const row=m?.zone&&s.routes?.['z:'+m.zone.id];
- const method=m?.method==='tallGrass'?'grass':m?.method;
- return wildMethods.filter(k=>(!method||method===k)&&!row?.[k]&&!(k==='grass'&&row?.tallGrass));
+ const method=!s.dsTall&&m?.method==='tallGrass'?'grass':m?.method;
+ return methodsFor(s).filter(k=>(!method||method===k)&&!row?.[k]&&!(!s.dsTall&&k==='grass'&&row?.tallGrass));
 }
 export function exhaustedWild(r,s,m){return m?.kind==='wild'&&r.config.rules.onePerRoute&&m.zone&&!availableWildMethods(s,m).length;}
 export function ignoreWild(r,s,id,m,result,identity){
@@ -45,7 +46,7 @@ function markIgnored(s,id,m,result){
 }
 export function ignoreUnknownUsed(r,s,q,method){
  const m=q.members[r.host]||Object.values(q.members)[0];
- if(!r.fixedRules||q.specialKind||!Object.values(q.members).every(x=>x.kind==='wild')||m.method||!m.zone||!wildMethods.includes(method)||!s.routes?.['z:'+m.zone.id]?.[method])return false;
+ if(!r.fixedRules||q.specialKind||!Object.values(q.members).every(x=>x.kind==='wild')||m.method||!m.zone||!methodsFor(s).includes(method)||!s.routes?.['z:'+m.zone.id]?.[method])return false;
  for(const [id,x] of Object.entries(q.members))markIgnored(s,id,x,q.finished[id]);
  s.waitingPairs=s.waitingPairs.filter(x=>x!==q);s.revision++;return true;
 }
