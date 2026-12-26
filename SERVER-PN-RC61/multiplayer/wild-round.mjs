@@ -1,5 +1,6 @@
 // One persistent DS wild attempt per room. Only sanitized telemetry enters here.
 // Opponent identifiers and owned identifiers are distinct after a capture.
+import {resolveSlots} from './link-policy.mjs';
 import {observeDsShiny,shinyReserved} from './shiny-bonus.mjs';
 import {randomBytes} from 'node:crypto';
 const uid=()=>randomBytes(12).toString('hex');
@@ -63,7 +64,7 @@ export function problem(r,q){
  const combos=sides.reduce((a,b)=>a.flatMap(x=>b.map(y=>[...x,y])),[[]]);
  const unique=combos.filter(mons=>!mons.some(m=>seen.has(m.species))&&new Set(mons.map(m=>m.species)).size===mons.length);
  if(!unique.length)return 'Specie duplicata';
- if(!unique.some(mons=>mons.length!==2||!mons[0].types?.[0]||mons[0].types[0]!==mons[1].types?.[0]))return 'Stesso tipo primario';
+ if(!unique.some(mons=>new Set(mons.map(m=>m.types?.[0]).filter(Boolean)).size===mons.filter(m=>m.types?.[0]).length))return 'Stesso tipo primario';
  return null;
 }
 // A script match is only a suggestion. The host can still choose the
@@ -145,7 +146,7 @@ export function observeRound(r,p,team,added,enabled=true,now=Date.now()){
   if(gen5(r)&&(e.doubleBattle||doubleSeen(r,id,foe.id)))continue;
   if(fresh(r,id,foe)){
    if(bindMethod(r)&&!q&&!known(e)&&!quota(r,e))continue;
-   if(q&&!q.lossRequested&&roundMethod(q)!=='static'&&problem(r,q)&&q.slots[id]&&q.location.id===e.location.id&&(!bindMethod(r)||Object.values(q.slots).every(v=>v.loss||v.caught))){
+   if(r.capacity!==3&&q&&!q.lossRequested&&roundMethod(q)!=='static'&&problem(r,q)&&q.slots[id]&&q.location.id===e.location.id&&(!bindMethod(r)||Object.values(q.slots).every(v=>v.loss||v.caught))){
     discardRound(r,q,problem(r,q));q=null;
    }
    if(nero(r))rememberEncounter(s,id,e);else remember(s,id,foe);changed=true;
@@ -207,7 +208,29 @@ export function observeRound(r,p,team,added,enabled=true,now=Date.now()){
   if(next!==side.state){side.state=next;changed=true;}
  }
  if(side?.caught&&s.ssFainted?.[id]?.[side.caught.id]&&!side.loss){side.loss='ko';changed=true;}
- if(s.ssAuto&&q){
+ if(s.ssAuto&&q&&r.capacity===3&&!staticPair(r,q)){
+  const slots=Object.entries(q.slots),members={},outcomes={};
+  for(const [pid,v] of slots){
+   const m=v.caught||v.foe;
+   if(!m)continue;
+   members[pid]={...m,id:v.foe?.id||m.id};
+   if(v.loss||v.caught)outcomes[pid]=v.loss||'caught';
+  }
+  const seen=new Set([...(s.ssSpecies||[]),...(s.ssPairs||[]).flatMap(x=>Object.values(x.members).map(m=>m.species))]);
+  const reason=problem(r,q);
+  q.failedValid=resolveSlots(q,members,seen,outcomes,pid=>{
+   const v=q.slots[pid];
+   if(v.caught){
+    exclude(s,pid,v.caught.id);
+    const old=s.ssRecords?.[pid]?.find(m=>m.id===v.caught.id);
+    if(old)old.excluded=true;
+   }
+   delete q.slots[pid];changed=true;
+  });
+  const waiting=Object.keys(q.retry);
+  if(waiting.length)s.ssReroll={reason:reason||s.ssReroll?.reason||'Attesa nuovi incontri',waiting};
+  else delete s.ssReroll;
+ }else if(s.ssAuto&&q){
   if(s.ssReroll&&q.slots[id]&&s.ssReroll.waiting.includes(id)){
    s.ssReroll.waiting=s.ssReroll.waiting.filter(x=>x!==id);changed=true;
    if(!s.ssReroll.waiting.length)delete s.ssReroll;
@@ -222,7 +245,7 @@ export function observeRound(r,p,team,added,enabled=true,now=Date.now()){
 }
 export function roundCommand(r,p,d,now,live,link){
  const s=r.soul,id=p.id,q=s.ssRound,z=live?.context?.location;
- if(!s.ssFlow||!r.started||r.suspended||r.checkpoints?.pending||r.players.length!==2||
+ if(!s.ssFlow||!r.started||r.suspended||r.checkpoints?.pending||r.players.length!==(r.capacity??2)||
     r.players.some(x=>x.last==null||now-x.last>=8000))fail('Attendi entrambi i giocatori e la fine del checkpoint');
  if(d.revision!==(s.ssRevision||0)||d.round!==(q?.id??null))fail('Tentativo aggiornato. Controlla il tracker.');
  const side=q?.slots[id];
@@ -267,7 +290,7 @@ export function roundCommand(r,p,d,now,live,link){
     if(shared(r)&&Object.values(q.slots).some(v=>!v.loss&&!v.caught))fail('Attendi la conferma di entrambi gli esiti');
     (s.ssLosses??=[]).push({id:q.id,location:q.location,method:d.method,at:now,members,result:'lost',
      outcomes:Object.fromEntries(Object.entries(q.slots).map(([k,v])=>[k,v.loss||v.state]))});
-   }else if(d.op217==='link'&&!lost&&Object.keys(members).length===2){
+   }else if(d.op217==='link'&&!lost&&Object.keys(members).length===r.capacity){
     link({members:Object.fromEntries(Object.entries(members).map(([k,m])=>[k,m.id])),method:d.method});
    }else fail('Attendi la conferma di entrambi gli esiti');
   }

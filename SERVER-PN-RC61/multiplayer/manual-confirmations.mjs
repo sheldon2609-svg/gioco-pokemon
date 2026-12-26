@@ -10,7 +10,7 @@ const full=(r,m)=>r.players.length===r.capacity&&r.players.every(p=>m[p.id]);
 export function pairReasons(r,s,members){
  const mons=Object.values(members),rules=r.config.rules,used=obtainedSet(s),reasons=[];
  if(rules.duplicates&&mons.some(m=>used.has(m.species)))reasons.push('Specie già registrata');
- if(rules.sharedReroll&&new Set(mons.map(m=>m.species)).size!==mons.length)reasons.push('Stessa specie nella coppia');
+ if(rules.sharedReroll&&new Set(mons.map(m=>m.species)).size!==mons.length)reasons.push(r.capacity===3?'Stessa specie nella tripletta':'Stessa specie nella coppia');
  if(rules.typeClause&&new Set(mons.map(m=>m.primary)).size!==mons.length)reasons.push('Stesso tipo primario');
  if(new Set(mons.map(m=>m.kind)).size>1)reasons.push('Categorie di incontro diverse');
  return reasons;
@@ -27,7 +27,7 @@ export function rememberDiscard(s,q,legacy=false){
 }
 export function discardedIdentity(s,id,key){return ownedId(s,key)&&Object.values(s.discarded?.[id]||{}).includes(key);}
 export function bindDiscarded(s,id,end,key){const entries=s.discarded?.[id];if(end.kind!=='wild'||!entries||!Object.hasOwn(entries,end.id)||!validId(key)||entries[end.id])return false;entries[end.id]=key;return true;}
-const reset=s=>{s.pending={};s.finished={};s.blocked={};s.skipRequested=false;s.failedValid=false;s.lossRequested=false;s.rerollEligible={};s.revision++;};
+const reset=s=>{if(s.retry){s.retry={};s.kept={};s.rerollRequired={};}s.pending={};s.finished={};s.blocked={};s.skipRequested=false;s.failedValid=false;s.lossRequested=false;s.rerollEligible={};s.revision++;};
 function finish(r,s,q,now,result='caught',method=null){
  const zone=q.members[r.host]?.zone||Object.values(q.members).find(m=>m.zone)?.zone||null;
  const consumes=result==='caught'||(r.fixedRules&&result==='lost');
@@ -57,7 +57,8 @@ function auto(r,s,q,now){
  return false;
 }
 export function archiveReady(r,s,now,force=false){
- const singleFailure=r.fixedRules&&Object.keys(s.pending).length===1&&Object.values(s.pending).every(m=>m.kind==='wild')&&Object.values(s.finished||{}).some(failed);
+ if(r.capacity===3&&Object.keys(s.rerollRequired||{}).length&&!s.failedValid)return false;
+ const singleFailure=r.fixedRules&&(Object.keys(s.pending).length===1||r.capacity===3&&s.failedValid&&Object.keys(s.pending).length<3&&Object.keys(s.pending).every(id=>terminal(s.finished?.[id])))&&Object.values(s.pending).every(m=>m.kind==='wild')&&Object.values(s.finished||{}).some(failed);
  if((!full(r,s.pending)&&!singleFailure)||!Object.values(s.finished||{}).some(terminal))return false;
  const q={id:s.revision,members:structuredClone(s.pending),finished:structuredClone(s.finished||{}),at:now,singleFailure:!!singleFailure,captureFailed:!!(r.fixedRules&&s.failedValid),lossRequested:!!s.lossRequested,skip:Object.values(s.pending).every(m=>m.kind==='wild')&&(r.fixedRules?(!s.failedValid&&(!!s.skipRequested||Object.keys(s.blocked||{}).length>0||Object.keys(s.rerollRequired||{}).length>0||pairReasons(r,s,s.pending).length>0)):(Object.values(s.finished||{}).some(failed)||Object.keys(s.blocked||{}).length>0||pairReasons(r,s,s.pending).length>0))};
  if(!force&&!singleFailure&&!complete(r,q)&&(!done(r,q)||Object.values(q.members).some(m=>m.kind==='starter')))return false;
@@ -67,7 +68,8 @@ export function archiveReady(r,s,now,force=false){
 }
 export function updateArchived(r,s,id,end,result,key,now){
  const q=queue(s).find(q=>q.members[id]?.id===end.id);if(!q)return false;
- const m=q.members[id];if(m.species!==end.species||m.kind!==end.kind)return false;
+ const m=q.members[id];if(r.capacity===3&&m.identity&&['caught','selected'].includes(q.finished[id]))return false;
+ if(m.species!==end.species||m.kind!==end.kind)return false;
  let changed=false;
  if(q.finished[id]!==result){q.finished[id]=result;changed=true;if(r.fixedRules&&failed(result)&&!q.skip)q.captureFailed=true;}
  if(['caught','selected'].includes(result)&&validId(key)&&!m.identity&&![...s.pairs,...queue(s).filter(x=>x!==q),{members:s.pending}].some(x=>x.members[id]?.identity===key)){m.identity=key;changed=true;}
@@ -87,6 +89,7 @@ export function confirmWaiting(r,s,d,now){
  finish(r,s,q,now,result,result==='skipped'?null:d.method??null);
 }
 export function loseLive(r,s){
+ if(r.capacity===3&&Object.keys(s.rerollRequired||{}).length)fail('Attendi i nuovi incontri');
  if(!r.fixedRules||!Object.values(s.pending).length||Object.values(s.pending).some(m=>m.kind!=='wild'))fail('Nessuna cattura in corso');
  s.lossRequested=true;s.failedValid=true;s.skipRequested=false;s.rerollRequired={};s.blocked={};s.revision++;
 }
@@ -100,7 +103,7 @@ export function repairLink(r,s,d,now){
  const members={};
  for(const p of r.players){
   const key=d.members[p.id],m=s.teams?.[p.id]?.find(m=>m.identity===key);
-  if(!ownedId(s,key)||!m)fail('Pokémon non presente nella squadra');
+  if(!ownedId(s,key)||!m||r.capacity===3&&(!(m.hp>0)||m.egg||s.faintedIdentities?.[p.id]?.[key]))fail('Pokémon non presente nella squadra');
   if(shinyIdentity(r,p.id,key)||discardedIdentity(s,p.id,key)||(s.specialPending?.[p.id]||[]).some(e=>e.identity===key)||[...s.pairs,...queue(s),{members:s.pending}].some(q=>q.members[p.id]?.identity===key))fail('Pokémon già associato a una coppia');
   members[p.id]={...m,kind:'wild',level:null,zone:null};
  }

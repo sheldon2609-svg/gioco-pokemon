@@ -1,3 +1,4 @@
+import {conflicts} from './link-policy.mjs';
 // The live cursor is ephemeral. Only claimed encounters travel with a checkpoint.
 import {randomBytes} from 'node:crypto';
 import {restoreLocked} from './restore.mjs';
@@ -7,7 +8,7 @@ const fail=message=>{throw Object.assign(Error(message),{status:409})};
 const ds=r=>['SoulSilver','Platino','Nero','Nero 2'].includes(r.config.game);
 const wildOn=r=>ds(r)?(r.soul.ssWildEnabled??r.soul.ssPairs?.some(q=>['grass','tallGrass','water','static'].includes(q.method))):
  r.manualTracker&&wildEnabled(r,r.soul.manualTracker||{});
-const ready=(r,now)=>r.started&&r.fixedRules&&r.players.length===2&&!r.defeat&&!r.suspended&&!r.recoveryRequired&&
+const ready=(r,now)=>r.started&&r.fixedRules&&r.players.length===(r.capacity??2)&&!r.defeat&&!r.suspended&&!r.recoveryRequired&&
  !r.checkpoints?.pending&&!restoreLocked(r)&&r.players.every(p=>p.shinyClient&&p.last!=null&&now-p.last<8000);
 const pairs=r=>ds(r)?r.soul.ssPairs||[]:r.soul.manualTracker.pairs;
 const linked=(r,id,key)=>pairs(r).some(q=>(ds(r)?q.members[id]?.id:q.members[id]?.identity)===key);
@@ -39,11 +40,15 @@ function detach(r,id,m){
    if(!Object.keys(q.slots).length)delete s.ssRound;
    else q.method=Object.values(q.slots).map(v=>v.caught?.terrainHint||v.terrainHint).find(Boolean);
   }
+  if(r.capacity===3){
+   if(q){delete q.retry?.[id];delete q.kept?.[id];}
+   if(s.ssReroll){s.ssReroll.waiting=s.ssReroll.waiting.filter(pid=>pid!==id);if(!s.ssRound||!s.ssReroll.waiting.length)delete s.ssReroll;}
+  }
   s.ssRevision=(s.ssRevision||0)+1;
  }else{
   const s=r.soul.manualTracker;
   if(s.pending[id]?.id===m.id&&!s.finished?.[id]){
-   delete s.pending[id];delete s.outcomes?.[id];delete s.rerollEligible?.[id];
+   delete s.pending[id];delete s.retry?.[id];delete s.kept?.[id];delete s.outcomes?.[id];delete s.rerollEligible?.[id];
    if(!Object.values(s.finished||{}).some(Boolean)){
     s.blocked={};s.rerollRequired={};s.skipRequested=false;s.failedValid=false;s.lossRequested=false;
    }
@@ -68,6 +73,26 @@ function take(r,id,m){
   const ordinary=ds(r)?r.soul.ssRound?.slots[id]?.foe:r.soul.manualTracker.pending[id];
   if(ordinary?.id===m.id)return false;
   b.reserved[id][m.id]={species:m.species,rejected:true};
+  return true;
+ }
+ if(r.capacity===3){
+  (b.reserved[id]??={})[m.id]={species:m.species,rejected:false};
+  detach(r,id,m);
+  const retry=q.retry??={},kept=q.kept??={};
+  delete retry[id];
+  q.members[id]={mon:structuredClone(m),result:'active'};
+  const used=new Set(ds(r)?r.soul.ssSpecies||[]:Object.keys(r.soul.manualTracker.obtainedSpecies||{}).map(Number));
+  for(const pair of pairs(r))for(const x of Object.values(pair.members))used.add(x.species);
+  const mons=Object.fromEntries(Object.entries(q.members).map(([key,v])=>[key,v.mon]));
+  const bad=conflicts(mons,used,kept,q.owner);
+  for(const [key,reason] of Object.entries(bad)){
+   const foe=q.members[key].mon.id;
+   discard(r,key,foe,entry(r,key,foe));
+   delete q.members[key];delete kept[key];retry[key]=reason;
+  }
+  if(Object.keys(bad).length)for(const key of Object.keys(q.members))kept[key]=true;
+  const players=Object.keys(retry);
+  q.reroll=players.length?{players,player:players[0],reason:retry[players[0]]}:null;
   return true;
  }
  const reason=id===q.owner?null:why(r,q.members[q.owner].mon,m);
@@ -134,7 +159,7 @@ export function observeDsShiny(r,p,team,added,now){
  if(v&&s.ssDoubleFoes?.[id]?.includes(v.mon.id)){
   discard(r,id,v.mon.id,entry(r,id,v.mon.id));
   if(id===q.owner){if(v.result==='lost')return changed;v.result='lost';q.failed=true;}
-  else {delete q.members[id];q.reroll={player:id,reason:'Lotta doppia'};}
+  else {delete q.members[id];q.reroll={player:id,reason:'Lotta doppia'};if(r.capacity===3){(q.retry??={})[id]='Lotta doppia';q.reroll.players=Object.keys(q.retry);delete q.kept?.[id];}}
   changed=true;
  }
  for(const rec of added){
@@ -148,23 +173,22 @@ export function observeDsShiny(r,p,team,added,now){
  return changed;
 }
 export function commandShiny(r,p,d,now){
- if(!ready(r,now)||!wildOn(r))fail('Attiva le catture e attendi entrambi i client aggiornati e online');
+ if(!ready(r,now)||!wildOn(r))fail(r.capacity===3?'Attiva le catture e attendi i tre client aggiornati e online':'Attiva le catture e attendi entrambi i client aggiornati e online');
  if((d.runId??null)!==(r.runId??null)||(d.epoch??null)!==(r.checkpoints?.restore?.id??null))fail('Partita aggiornata, riprova');
  if(d.action==='markShiny'){
-  if(r.soul.shinyBonus?.current)fail('Completa prima la coppia Shiny in corso');
+  if(r.soul.shinyBonus?.current)fail(r.capacity===3?'Completa prima la tripletta Shiny':'Completa prima la coppia Shiny in corso');
   const m=cursor(r,p.id,now);
   if(!m||m.id!==d.encounterId)fail('Incontro selvatico non più attivo');
   ledger(r).current={id:'shiny-'+randomBytes(12).toString('hex'),owner:p.id,zone:m.zone,members:{},reroll:null,failed:false};
   take(r,p.id,m);
-  const other=r.players.find(x=>x.id!==p.id);
-  take(r,other.id,cursor(r,other.id,now));
+  for(const other of r.players)if(other.id!==p.id)take(r,other.id,cursor(r,other.id,now));
   return;
  }
  const q=r.soul.shinyBonus?.current;
- if(p.id!==r.host&&(d.action!=='loseShiny'||q?.owner!==p.id))fail('Solo l’host può confermare la coppia; il titolare del bonus può chiuderlo');
+ if(p.id!==r.host&&(d.action!=='loseShiny'||q?.owner!==p.id))fail(r.capacity===3?'Solo l’host può confermare la tripletta. Il titolare può chiudere il bonus.':'Solo l’host può confermare la coppia; il titolare del bonus può chiuderlo');
  if(!q||q.id!==d.pairId)fail('Coppia Shiny non più attiva');
  if(d.action==='confirmShiny'){
-  if(!shinyView(r,now).ready)fail('Attendi entrambe le catture accertate');
+  if(!shinyView(r,now).ready)fail(r.capacity===3?'Attendi la verifica di tutte e tre le catture':'Attendi entrambe le catture accertate');
   const members={};
   for(const x of r.players){
    const v=q.members[x.id];

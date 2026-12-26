@@ -9,18 +9,26 @@ export function availableWildMethods(s,m){
 }
 export function exhaustedWild(r,s,m){return m?.kind==='wild'&&r.config.rules.onePerRoute&&m.zone&&!availableWildMethods(s,m).length;}
 export function ignoreWild(r,s,id,m,result,identity){
- if(m?.kind!=='wild'||s.pairs.some(q=>q.members[id]?.id===m.id)||s.lostAttempts?.some(q=>q.members[id]?.id===m.id))return false;
+ if(m?.kind!=='wild')return false;
+ const closed=s.pairs.some(q=>q.members[id]?.id===m.id)||s.lostAttempts?.some(q=>q.members[id]?.id===m.id);
+ if(closed)return r.capacity===3&&!result;
+ if(r.capacity===3&&!result&&(s.finished?.[id]&&s.pending[id]?.id===m.id||
+     s.waitingPairs?.some(q=>q.members[id]?.id===m.id&&q.finished[id])))return true;
  const ignored=(s.ignoredWild??={})[id]??=[];
  // Archive entries retain their own terminal updates. An unrelated cursor
  // cannot displace a capture, start another row or change the reserved route.
  const queued=(s.waitingPairs||[]).filter(q=>!q.specialKind&&!q.skip&&Object.values(q.members).every(v=>v.kind==='wild'));
  const existing=queued.some(q=>q.members[id]?.id===m.id);
  const own=s.pending?.[id],other=Object.entries(s.pending||{}).find(([k,v])=>k!==id&&v.kind==='wild')?.[1];
+ const peers=Object.entries(s.pending||{}).filter(([pid,x])=>pid!==id&&x.kind==='wild').map(([,x])=>x);
+ const trioLock=r.capacity===3&&!existing&&(queued.length>0||s.failedValid&&!own||
+    own&&own.id!==m.id||peers.some(x=>x.zone&&m.zone&&x.zone.id!==m.zone.id||x.method&&m.method&&x.method!==m.method)||
+    Object.hasOwn(s.discarded?.[id]||{},m.id));
  const locked=r.fixedRules&&!existing&&!s.rerollRequired?.[id]&&!s.blocked?.[id]&&(
    queued.length>0||own?.kind==='wild'&&own.id!==m.id||
    other?.zone&&m.zone&&other.zone.id!==m.zone.id||
    other?.method&&m.method&&other.method!==m.method);
- const suppress=locked||ignored.includes(m.id)||!wildEnabled(r,s)||exhaustedWild(r,s,m);
+ const suppress=trioLock||locked||ignored.includes(m.id)||!wildEnabled(r,s)||exhaustedWild(r,s,m);
  if(!suppress)return false;
  if(!ignored.includes(m.id)){ignored.push(m.id);if(ignored.length>32)ignored.shift();s.revision++;}
  if(result==='caught'&&/^[a-f0-9]{16}$/.test(identity||''))((s.discarded??={})[id]??={})[m.id]=identity;

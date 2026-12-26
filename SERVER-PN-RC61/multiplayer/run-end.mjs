@@ -6,7 +6,7 @@ const id=()=>randomBytes(16).toString('hex');
 const supported=new Set(['Smeraldo','Rosso Fuoco','Platino','SoulSilver','Nero','Nero 2']);
 function check(ok,message,status=409){if(!ok)throw Object.assign(Error(message),{status});}
 export function armRun(r){
- if(!r.fixedRules||!supported.has(r.config.game)||r.players.length!==2||!r.players.every(p=>p.runClient===1))return false;
+ if(!r.fixedRules||!supported.has(r.config.game)||r.players.length!==(r.capacity??2)||!r.players.every(p=>p.runClient===1))return false;
  if(!r.runId)r.runId=id();
  delete r.restart;
  return true;
@@ -58,7 +58,7 @@ export function runCommand(r,p,d,now){
  }
  check(p.id===r.host,'Solo l’host può scegliere la prossima run',403);
  check(['lobby','restart'].includes(d.command),'Scelta non valida');
- check(r.players.every(x=>r.defeat.finished.includes(x.id)),'Attendi la scelta di entrambi gli allenatori');
+ check(r.players.every(x=>r.defeat.finished.includes(x.id)),r.capacity===3?'Attendi la scelta di tutti e tre gli allenatori':'Attendi la scelta di entrambi gli allenatori');
  const classic=r.config.mode==='classic';
  check(classic||r.config.seedMode==='independent','Modalità di generazione non supportata');
  const oldSeeds=new Set(r.players.map(x=>x.seed));

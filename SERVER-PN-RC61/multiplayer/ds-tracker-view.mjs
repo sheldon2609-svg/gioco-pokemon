@@ -83,13 +83,13 @@ export function dsModel(r,visible,enabled,now){
   const incompat=pairReasons(model,s,s.pending).length>0;
   const loss=Object.values(s.finished).some(failed);
   s.lossRequested=q.lossRequested===true;
-  s.failedValid=s.lossRequested||loss&&!incompat;
+  s.failedValid=s.lossRequested||loss&&(!incompat||q.failedValid===true);
   s.skipRequested=q.skipRequested===true;
-  if(!s.failedValid&&!isStatic&&full&&incompat){
+  if(r.capacity!==3&&!s.failedValid&&!isStatic&&full&&incompat){
    s.rerollRequired=fields(keys,id=>s.pending[id].id);s.blocked=fields(keys,()=>true);
   }
-  const singleFailure=!isStatic&&keys.length===1&&loss;
-  if((singleFailure||full&&keys.every(id=>terminal(s.finished[id])))&&(!incompat||s.failedValid||isStatic)){
+  const singleFailure=!isStatic&&loss&&(keys.length===1||r.capacity===3&&!full&&keys.every(id=>terminal(s.finished[id])));
+  if(!(r.capacity===3&&Object.keys(s.rerollRequired).length)&&(singleFailure||full&&keys.every(id=>terminal(s.finished[id])))&&(!incompat||s.failedValid||isStatic)){
    const captureFailed=s.failedValid||isStatic&&incompat;
    s.waitingPairs.unshift({id:q.id,members:s.pending,finished:s.finished,lossRequested:s.lossRequested,captureFailed,singleFailure,...(isStatic?{specialKind:'static'}:{})});
    if(captureFailed)for(const id of keys)if(s.pending[id].identity)s.discarded[id][s.pending[id].id]=s.pending[id].identity;
@@ -107,7 +107,7 @@ export function dsView(r,visible,enabled,now){
 }
 
 export function dsCommand(r,p,d,now,visible,enabled){
- if(!r.started||!r.fixedRules||r.suspended||r.checkpoints?.pending||r.players.length!==2||
+ if(!r.started||!r.fixedRules||r.suspended||r.checkpoints?.pending||r.players.length!==(r.capacity??2)||
   r.players.some(x=>x.last==null||now-x.last>=8000))fail('Attendi entrambi i giocatori e la fine del checkpoint');
  const ledger=r.soul,q=ledger.ssRound,model=dsModel(r,visible,enabled,now),s=model.soul.manualTracker;
  if(d.revision!==s.revision)fail('Incontro aggiornato');
@@ -127,6 +127,7 @@ export function dsCommand(r,p,d,now,visible,enabled){
   if(d.action==='skip')q.skipRequested=true;
   else{
    q.lossRequested=true;delete q.skipRequested;delete ledger.ssReroll;
+   if(d.resolveMissing&&r.capacity===3&&Object.keys(q.slots).length<3&&Object.values(q.slots).every(v=>v.caught))Object.values(q.slots)[0].loss='lost';
    if(d.resolveMissing)for(const v of Object.values(q.slots))if(!v.loss&&(!v.caught||Object.keys(q.slots).length===1)){
     v.loss='lost';v.state='lost';
    }
