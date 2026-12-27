@@ -5,12 +5,12 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {cleanTeam} from './manual-team.mjs';
 import {cleanPartnerTeam} from './partner-live.mjs';
-const release='23.1';
+const release='23.1.1';
 // Validate both wire projections before declaring readiness.
-const detailProbe={stats:{attack:12,defense:13,spAttack:14,spDefense:15,speed:16},ability:{id:42},moves:[{id:33,pp:10,maxPp:35},null,null,null]};
+const detailProbe={nature:3,stats:{attack:12,defense:13,spAttack:14,spDefense:15,speed:16},ability:{id:42,description:'Effetto di prova.'},moves:[{id:33,pp:10,maxPp:35},null,null,null]};
 const gbaProbe=cleanTeam([{identity:'a'.repeat(16),species:25,primary:'electric',level:5,hp:10,maxHp:12,details:detailProbe}]);
 const dsProbe=cleanPartnerTeam({version:1,romSha:'b'.repeat(64),frame:1,sampleAge:0,party:[{id:'a'.repeat(64),species:25,egg:false,level:5,hp:10,maxHp:12,details:detailProbe,nickname:'private'}]});
-if(gbaProbe?.[0]?.details?.stats.attack!==12||dsProbe?.party[0]?.details?.moves[0]?.pp!==10||dsProbe.party[0].nickname!==undefined)throw Error('23.1: scheda Pokémon wire self-test failed');
+if(gbaProbe?.[0]?.details?.stats.attack!==12||gbaProbe[0].details.nature!==3||gbaProbe[0].details.ability.description!==detailProbe.ability.description||dsProbe?.party[0]?.details?.moves[0]?.pp!==10||dsProbe.party[0].details.nature!==3||dsProbe.party[0].details.ability.description!==detailProbe.ability.description||dsProbe.party[0].nickname!==undefined)throw Error('23.1.1: scheda Pokémon wire self-test failed');
 const key=process.env.POKENEXUS_RELAY_KEY;
 if(!/^[a-f0-9]{64}$/i.test(key||''))throw Error('Missing private POKENEXUS_RELAY_KEY (64 hex characters)');
 const port=Number(process.env.PORT||18768);
@@ -234,7 +234,7 @@ let ready=false;
 server.on('request',(req,res)=>{
  if(req.method==='GET'&&req.url==='/healthz'){
   res.writeHead(ready?200:503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
-  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,monDetails:ready?1:0,trio:ready?1:0,sharedPrimary:ready?1:0,shinyClause:ready?1:0,black2Pending227:ready?1:0,sharedTracker226:ready?1:0,blackTracker225:ready?1:0,blackTracker224:ready?1:0,blackTracker223:ready?1:0,dsTracker221:ready?1:0,runProtocol:ready?1:0,black2RareCandy:ready?1:0,wildRound:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
+  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,monDetails:ready?1:0,monNature:ready?1:0,trio:ready?1:0,sharedPrimary:ready?1:0,shinyClause:ready?1:0,black2Pending227:ready?1:0,sharedTracker226:ready?1:0,blackTracker225:ready?1:0,blackTracker224:ready?1:0,blackTracker223:ready?1:0,dsTracker221:ready?1:0,runProtocol:ready?1:0,black2RareCandy:ready?1:0,wildRound:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
  }
  return handle(req,res);
 });
@@ -245,7 +245,7 @@ server.listen(port,host,async()=>{
   const pong=await response.json();
   if(!response.ok||pong.service!=='pokenexus-relay'||pong.protocol!=='rc12'||pong.trio!==1||pong.shinyClause!==1||pong.sharedTracker226!==1||pong.blackTracker225!==1||pong.dsTracker221!==1||pong.runProtocol!==1||pong.black2RareCandy!==1)throw Error('Nero 2: verifica HTTP relay fallita');
   ready=true;
-  console.log('PokéNexus private relay ready on '+host+':'+port+' | '+release+' | monDetails=1 GBA/DS PASS | trio=1 six games PASS | black2RareCandy=1 | wildRound=1 | classic/randomized candy and capture self-tests PASS | Game Over + Restart Run PASS | DS tracker 22.1 + Nero/Nero 2 22.5 double skip PASS | four DS shared trackers 22.6 PASS | IREI 22.7 pending PASS | sharedPrimary 22.10 PASS | Shiny Clause 22.9 6/6 PASS | relay sha256='+relayHash);
+  console.log('PokéNexus private relay ready on '+host+':'+port+' | '+release+' | monDetails=1 GBA/DS PASS | monNature=1 GBA/DS PASS | trio=1 six games PASS | black2RareCandy=1 | wildRound=1 | classic/randomized candy and capture self-tests PASS | Game Over + Restart Run PASS | DS tracker 22.1 + Nero/Nero 2 22.5 double skip PASS | four DS shared trackers 22.6 PASS | IREI 22.7 pending PASS | sharedPrimary 22.10 PASS | Shiny Clause 22.9 6/6 PASS | relay sha256='+relayHash);
  }catch(e){console.error('PokéNexus relay readiness failed: '+e.message);process.exit(1);}
 });
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>server.close(()=>process.exit(0)));
