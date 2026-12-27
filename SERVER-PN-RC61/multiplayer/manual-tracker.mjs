@@ -10,8 +10,8 @@ const methods=new Set(['grass','water']);
 const fail=s=>{throw Object.assign(Error(s),{status:409});};
 const owns=(o,k)=>Object.hasOwn(o,k);
 export function cleanZone(z){return z&&Number.isInteger(z.id)&&z.id>=0&&z.id<255&&typeof z.name==='string'&&z.name.length<=60&&/^[\p{L}\p{N} ._'-]+$/u.test(z.name)?{id:z.id,name:z.name}:null;}
-export function cleanEncounter(x){if(!x||!/^([a-f0-9]{32})$/.test(x.id)||!Number.isInteger(x.species)||!((x.species>=1&&x.species<=251)||(x.species>=277&&x.species<=411))||!Number.isInteger(x.level)||x.level<1||x.level>100||!types.has(x.primary))return null;return {id:x.id,species:x.species,level:x.level,primary:x.primary,secondary:types.has(x.secondary)&&x.secondary!==x.primary?x.secondary:null,kind:['starter','gift','egg','static'].includes(x.kind)?x.kind:'wild',...(x.method==='tallGrass'?{method:'grass'}:methods.has(x.method)?{method:x.method}:{}),zone:cleanZone(x.zone)};}
-function state(r){const s=r.soul.manualTracker??={pending:{},seen:{},pairs:[],routes:{},blocked:{},revision:0};if(!s.grassUnified){for(const row of Object.values(s.routes||{}))if(row.tallGrass)row.grass=true;
+export function cleanEncounter(x,expanded=false){if(!x||!/^([a-f0-9]{32})$/.test(x.id)||!Number.isInteger(x.species)||!(expanded?x.species>=1&&x.species<=1025:((x.species>=1&&x.species<=251)||(x.species>=277&&x.species<=411)))||!Number.isInteger(x.level)||x.level<1||x.level>100||!(types.has(x.primary)||expanded&&x.primary==='fairy'))return null;return {id:x.id,species:x.species,level:x.level,primary:x.primary,secondary:(types.has(x.secondary)||expanded&&x.secondary==='fairy')&&x.secondary!==x.primary?x.secondary:null,kind:['starter','gift','egg','static'].includes(x.kind)?x.kind:'wild',...(x.method==='tallGrass'?{method:'grass'}:methods.has(x.method)?{method:x.method}:{}),zone:cleanZone(x.zone)};}
+function state(r){const s=r.soul.manualTracker??={pending:{},seen:{},pairs:[],routes:{},blocked:{},revision:0};if(r.config.expandedProfile==='expanded-118-room-v1')s.expanded=true;if(!s.grassUnified){for(const row of Object.values(s.routes||{}))if(row.tallGrass)row.grass=true;
  for(const q of [...s.pairs,...(s.waitingPairs||[]),...(s.lostAttempts||[]),{members:s.pending}]){
   if(q.method==='tallGrass')q.method='grass';
   for(const mon of Object.values(q.members))if(mon.method==='tallGrass')mon.method='grass';
@@ -38,7 +38,7 @@ function refreshRetries(r,s){
  });
  s.failedValid=lost;s.blocked={};s.rerollRequired={...s.retry};
 }
-export function observeManual(r,p,value){const m=cleanEncounter(value);if(!m)return false;const s=state(r),revision=s.revision;if(shinyReserved(r,p.id,m.id)||ignoreWild(r,s,p.id,m))return s.revision!==revision;if(s.seen[p.id]===m.id)return false;s.seen[p.id]=m.id;s.pending[p.id]=m;delete s.blocked[p.id];if(m.kind==='wild'&&s.rerollRequired?.[p.id]&&s.rerollRequired[p.id]!==m.id)delete s.rerollRequired[p.id];s.revision++;
+export function observeManual(r,p,value){const m=cleanEncounter(value,r.config.expandedProfile==='expanded-118-room-v1');if(!m)return false;const s=state(r),revision=s.revision;if(shinyReserved(r,p.id,m.id)||ignoreWild(r,s,p.id,m))return s.revision!==revision;if(s.seen[p.id]===m.id)return false;s.seen[p.id]=m.id;s.pending[p.id]=m;delete s.blocked[p.id];if(m.kind==='wild'&&s.rerollRequired?.[p.id]&&s.rerollRequired[p.id]!==m.id)delete s.rerollRequired[p.id];s.revision++;
  if(r.capacity===3){refreshRetries(r,s);return true;}
  const v=manualView(r);if(m.kind!=='starter'&&r.config.rules.sharedReroll&&r.players.length===r.capacity&&r.players.every(x=>s.pending[x.id])&&!v.failedAttempt&&v.reasons.some(x=>x!=='Attesa dei nuovi incontri')&&!Object.keys(s.blocked).length&&!Object.keys(s.rerollRequired||{}).length){s.rerollRequired=Object.fromEntries(r.players.map(x=>[x.id,s.pending[x.id].id]));for(const x of r.players)s.blocked[x.id]=true;}
  return true;}
@@ -46,7 +46,7 @@ export function observeManualState(r,p,value,now=Date.now()){
  const s=state(r),id=p.id; s.active??={};s.finished??={};s.zones??={};s.outcomes??={};s.rerollEligible??={};let changed=observeTeam(r,s,p,value);
  if(changed&&reconcileSpecies(s))changed=true;
  const z=cleanZone(value?.zone);if(z&&JSON.stringify(s.zones[id])!==JSON.stringify(z)){s.zones[id]=z;if(id===r.host&&!s.pending[id])s.captureZone=z;changed=true;}
- let rawM=cleanEncounter(value?.active),rawEnd=cleanEncounter(value?.ended),result=value?.ended?.result;
+ let rawM=cleanEncounter(value?.active,s.expanded),rawEnd=cleanEncounter(value?.ended,s.expanded),result=value?.ended?.result;
  if(r.capacity===3&&rawM?.kind==='starter'&&s.pairs.some(q=>q.members[id]?.kind==='starter'))rawM=null;
  if(r.capacity===3&&s.pending[id]?.kind==='starter'&&s.finished[id]==='selected'&&rawM?.id!==s.pending[id].id)rawM=null;
  const marked=x=>!!x&&s.markedStatic?.[id]?.[x.id]===true;
@@ -79,7 +79,7 @@ export function observeManualState(r,p,value,now=Date.now()){
  if(end&&r.capacity===3&&s.pending[id]?.id===end.id)refreshRetries(r,s);
  if(end&&updateArchived(r,s,id,end,result,value.ended.identity,now))changed=true;
  if(archiveReady(r,s,now))changed=true;
- if(r.fixedRules&&observeSpecial(r,s,p,{...value,specialEvents:manualSpecial.slice(-256)},cleanEncounter,now))changed=true;
+ if(r.fixedRules&&observeSpecial(r,s,p,{...value,specialEvents:manualSpecial.slice(-256)},v=>cleanEncounter(v,s.expanded),now))changed=true;
  if(reconcileSpecies(s))changed=true;
  if(recordSharedFaint(r,s,now))changed=true;
  if(updateTeamOrder(r,s))changed=true;
@@ -101,7 +101,7 @@ export function manualCommand(r,p,d,now){if(p.id!==r.host)fail('Solo l’host pu
   if(!r.fixedRules||!target||m?.kind!=='wild'||s.pending[target.id]?.id!==m.id||Object.keys(s.finished||{}).length||s.failedValid||s.skipRequested)fail('Classifica lo statico mentre l’incontro è ancora in corso, prima di ogni esito');
   const marks=(s.markedStatic??={})[target.id]??={};marks[m.id]=true;delete s.active[target.id];delete s.pending[target.id];s.blocked={};s.rerollEligible={};s.revision++;
   if(r.capacity===3){s.retry={};s.kept={};refreshRetries(r,s);}
-  observeSpecial(r,s,target,{specialEvents:[{...m,kind:'static',result:'active'}]},cleanEncounter,now);return;
+  observeSpecial(r,s,target,{specialEvents:[{...m,kind:'static',result:'active'}]},v=>cleanEncounter(v,s.expanded),now);return;
  }
  if(d.action==='skip'){skipLive(r,s,now);reconcileSpecies(s);updateTeamOrder(r,s);return;}
  if(d.action==='confirmWaiting'){confirmWaiting(r,s,d,now);reconcileSpecies(s);recordSharedFaint(r,s,now);updateTeamOrder(r,s);return;}

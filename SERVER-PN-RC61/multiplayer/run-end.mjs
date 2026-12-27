@@ -34,6 +34,7 @@ export function runCommand(r,p,d,now){
   check(r.fixedRules&&r.runSlot&&!r.started&&!r.restart&&!r.pendingConfig&&!r.suspended&&!r.defeat&&!restoreLocked(r)&&!r.checkpoints?.pending,'Cambio ROM non disponibile');
   const {protocol,engineHash,rules}=r.config;
   r.config={game:'Da configurare',engine:'zx',seedMode:'independent',protocol,engineHash,rules};
+  delete r.expandedRequested;
   r.pendingConfig=true;r.rom=r.baseRom=null;r.rareCandyEnabled=false;
   r.manualTracker=true;r.wildTracking=r.lobbyWildTracking??true;
   r.runId=id();r.runSlot=r.runId;

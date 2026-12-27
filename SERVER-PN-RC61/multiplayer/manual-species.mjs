@@ -1,8 +1,8 @@
 // FIX 12C: only valid linked individuals contribute to the persistent species history.
 // This state is part of soul.manualTracker, so it travels with the room checkpoint.
-const validSpecies=n=>Number.isInteger(n)&&((n>=1&&n<=251)||(n>=277&&n<=411));
+const validSpecies=(n,expanded)=>Number.isInteger(n)&&(expanded?n>=1&&n<=1025:((n>=1&&n<=251)||(n>=277&&n<=411)));
 const validIdentity=k=>typeof k==='string'&&/^[a-f0-9]{16}$/.test(k);
-const record=(s,n)=>{if(!validSpecies(n))return false;const db=s.obtainedSpecies??={};if(db[n]===true)return false;db[n]=true;return true;};
+const record=(s,n)=>{if(!validSpecies(n,s.expanded))return false;const db=s.obtainedSpecies??={};if(db[n]===true)return false;db[n]=true;return true;};
 export function obtainedSet(s){
  // Migration from previous versions: seed from all confirmed pairs, not failed encounters.
  s.obtainedSpecies??={};
