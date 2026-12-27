@@ -28,7 +28,9 @@ export function ignoreWild(r,s,id,m,result,identity){
    queued.length>0||own?.kind==='wild'&&own.id!==m.id||
    other?.zone&&m.zone&&other.zone.id!==m.zone.id||
    other?.method&&m.method&&other.method!==m.method);
- const suppress=trioLock||locked||ignored.includes(m.id)||!wildEnabled(r,s)||exhaustedWild(r,s,m);
+ const gate=r.soul.routeCapture;
+ const outside=gate&&(!gate.zone||m.zone?.id!==gate.zone.id);
+ const suppress=outside||trioLock||locked||ignored.includes(m.id)||(!gate&&!wildEnabled(r,s))||exhaustedWild(r,s,m);
  if(!suppress)return false;
  if(!ignored.includes(m.id)){ignored.push(m.id);if(ignored.length>32)ignored.shift();s.revision++;}
  if(result==='caught'&&/^[a-f0-9]{16}$/.test(identity||''))((s.discarded??={})[id]??={})[m.id]=identity;
