@@ -1,5 +1,6 @@
 // RC52: display-only Gen V team projection. This is intentionally separate
 // from the existing Emerald events/KO channel; no rule engine consumes it.
+import {detailField} from './mon-details.mjs';
 import {createHmac} from 'node:crypto';
 export const PARTNER_LIVE_TTL=6000;
 export const GEN5_GAMES=new Set(['Nero','Bianco','Nero 2','Bianco 2']);
@@ -18,7 +19,7 @@ export function cleanPartnerTeam(value){
   if(int(m.form,0,31))mon.form=m.form;
   if(typeof m.hpLive==='boolean')mon.hpLive=m.hpLive;
   // No OT, raw PID, nickname, save bytes, RAM or trainer name are sent.
-  party.push(mon);
+  party.push({...mon,...(!m.egg?detailField(m.details):{})});
  }
  return {version:1,romSha:value.romSha,frame:value.frame,sampleAge:value.sampleAge,party};
 }
