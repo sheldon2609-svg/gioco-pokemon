@@ -6,7 +6,7 @@ import {wildEnabled} from './manual-wild-policy.mjs';
 const live=new WeakMap();
 const fail=message=>{throw Object.assign(Error(message),{status:409})};
 const ds=r=>['SoulSilver','Platino','Nero','Nero 2'].includes(r.config.game);
-const wildOn=r=>ds(r)?(r.soul.ssWildEnabled??r.soul.ssPairs?.some(q=>['grass','tallGrass','water','static'].includes(q.method))):
+const wildOn=r=>r.soul.routeCapture?true:ds(r)?(r.soul.ssWildEnabled??r.soul.ssPairs?.some(q=>['grass','tallGrass','water','static'].includes(q.method))):
  r.manualTracker&&wildEnabled(r,r.soul.manualTracker||{});
 const ready=(r,now)=>r.started&&r.fixedRules&&r.players.length===(r.capacity??2)&&!r.defeat&&!r.suspended&&!r.recoveryRequired&&
  !r.checkpoints?.pending&&!restoreLocked(r)&&r.players.every(p=>p.shinyClient&&p.last!=null&&now-p.last<8000);

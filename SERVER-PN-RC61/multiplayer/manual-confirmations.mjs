@@ -1,3 +1,4 @@
+import {closeRoute} from './route-capture.mjs';
 import {shinyIdentity} from './shiny-bonus.mjs';
 import {availableWildMethods,discardExhaustedQueue,ignoreUnknownUsed} from './manual-wild-policy.mjs';
 import {obtainedSet,reconcileSpecies} from './manual-species.mjs';
@@ -33,11 +34,13 @@ function finish(r,s,q,now,result='caught',method=null){
  const consumes=result==='caught'||(r.fixedRules&&result==='lost');
  const wild=Object.values(q.members).every(m=>m.kind==='wild');
  const hostMon=q.members[r.host]||Object.values(q.members)[0];
+ if(r.soul.routeCapture&&wild&&consumes&&(!zone||zone.id!==r.soul.routeCapture.zone?.id||
+    Object.values(q.members).some(m=>m.zone?.id!==zone.id)))fail('Tentativo fuori percorso');
  if(r.fixedRules&&consumes&&wild&&zone&&method&&!availableWildMethods(s,hostMon).includes(method))fail('Metodo già consumato o diverso dal metodo rilevato');
  if(q.specialKind&&method!==null)fail('Gli incontri speciali non consumano i metodi del percorso');
  if(r.fixedRules&&consumes&&wild&&zone&&!method)fail('Scegli il metodo di cattura');
  if(result==='caught'&&s.pairs.length>=2000)fail('Registro pieno');
- if(consumes&&method!==null){if(!r.config.rules.onePerRoute||!zone||!['grass','water',...(s.dsTall?['tallGrass']:[])].includes(method))fail('Metodo di cattura non valido');const k='z:'+zone.id,row=s.routes[k]??={name:zone.name,grass:false,tallGrass:false,water:false};if(r.fixedRules&&row[method])fail('Tentativo già consumato in questa zona');row[method]=true;s.activeRoute=zone.name;}
+ if(consumes&&method!==null){if(!r.config.rules.onePerRoute||!zone||!['grass','water',...(s.dsTall?['tallGrass']:[])].includes(method))fail('Metodo di cattura non valido');const k='z:'+zone.id,row=s.routes[k]??={name:zone.name,grass:false,tallGrass:false,water:false};if(r.fixedRules&&row[method])fail('Tentativo già consumato in questa zona');row[method]=true;s.activeRoute=zone.name;if(wild&&!s.ds)closeRoute(r.soul);}
  if(q.specialKind&&result!=='skipped'){const attempts=s.specialAttempts??=[];if(attempts.length>=2000)fail('Registro speciale pieno');attempts.push({id:q.id,kind:q.specialKind,result,zone,at:now});}
  if(result==='lost'){const losses=s.lostAttempts??=[];losses.push({id:q.id,result:'lost',at:now,members:structuredClone(q.members),zone,method});if(losses.length>2000)losses.shift();}
  if(result!=='caught'){rememberDiscard(s,q);const i=queue(s).indexOf(q);if(i>=0)queue(s).splice(i,1);s.revision++;discardExhaustedQueue(r,s);return;}
@@ -84,7 +87,7 @@ export function confirmWaiting(r,s,d,now){
  const q=queue(s).find(q=>q.id===d.pairId);
  if(!q||!r.players.every(p=>p.last!==null&&now-p.last<8000))fail('Coppia in sospeso non confermabile');
  const result=d.result==='lost'&&!r.fixedRules?'skipped':d.result??'caught',view=waitingView(r,s).find(x=>x.id===q.id);
- if(result==='ignored'){if(!(view.ready||view.readyLost)||!ignoreUnknownUsed(r,s,q,d.method))fail('Puoi ignorare soltanto un metodo non rilevato e già consumato');return;}
+ if(result==='ignored'){if(r.soul.routeCapture)fail('Scegli un metodo disponibile');if(!(view.ready||view.readyLost)||!ignoreUnknownUsed(r,s,q,d.method))fail('Puoi ignorare soltanto un metodo non rilevato e già consumato');return;}
  if(!((result==='caught'&&view.ready)||(result==='lost'&&view.readyLost)||(result==='skipped'&&view.readySkip)))fail('Esito della coppia non confermabile');
  finish(r,s,q,now,result,result==='skipped'?null:d.method??null);
 }

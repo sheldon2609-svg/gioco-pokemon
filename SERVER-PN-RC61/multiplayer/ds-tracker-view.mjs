@@ -1,3 +1,4 @@
+import {closeRoute} from './route-capture.mjs';
 // Adapt verified DS observations to the same tracker, validation and team rules as FireRed.
 // The DS checkpoint ledger stays authoritative. This projection can be discarded after each call.
 import {randomBytes} from 'node:crypto';
@@ -73,7 +74,7 @@ export function dsModel(r,visible,enabled,now){
    if(!raw)continue;
    const m=member(raw,isStatic?'static':'wild',q.location);
    m.id=v.foe?.id||raw.id;
-   m.method=isStatic?null:method;
+   m.method=isStatic||ledger.routeCapture?null:method;
    if(!v.caught)delete m.identity;
    s.pending[id]=m;
    if(v.loss||v.caught){s.finished[id]=v.loss||'caught';s.outcomes[id]={...m,result:s.finished[id]};}
@@ -155,7 +156,7 @@ export function dsCommand(r,p,d,now,visible,enabled){
     if(old)old.excluded=true;
    }
   }
-  if(q&&entry?.id===q.id){delete ledger.ssRound;delete ledger.ssReroll;}
+  if(q&&entry?.id===q.id){if(!entry.specialKind&&['caught','lost'].includes(result))closeRoute(ledger);delete ledger.ssRound;delete ledger.ssReroll;}
  }
  ledger.ssRevision=(ledger.ssRevision||0)+1;
 }

@@ -1,3 +1,4 @@
+import {moved} from './route-capture.mjs';
 import {resolveSlots} from './link-policy.mjs';
 import {observeShiny,shinyReserved} from './shiny-bonus.mjs';
 import {wildEnabled,ignoreWild} from './manual-wild-policy.mjs';
@@ -25,7 +26,8 @@ export function manualView(r,now){const s=state(r),rules=r.config.rules,players=
  if(new Set(mons.map(m=>m.kind)).size>1)reasons.push('Starter e selvatici non formano una coppia');
  const failedAttempt=!!(r.fixedRules&&s.failedValid);if(s.lossRequested||mons.every(m=>m.kind==='wild')&&Object.values(s.finished||{}).some(failed))reasons.push(failedAttempt?'Tentativo fallito · cattura persa':'Incontro fallito · reroll');
  const full=players.length===r.capacity&&mons.length===r.capacity,blocked=Object.keys(s.blocked).length>0||Object.keys(s.rerollRequired||{}).length>0;
- return {version:12,wildEnabled:wildEnabled(r,s),lostAttempts:s.lostAttempts||[],rerollRequired:s.rerollRequired||{},specialPending:specialView(s),specialCompatibility:specialCompatibility(r,s),specialAttempts:s.specialAttempts||[],eggs:s.eggs||{},failedAttempt,duplicateByPlayer:Object.fromEntries(players.map(p=>[p.id,!!(rules.duplicates&&s.active?.[p.id]&&used.has(s.active[p.id].species))])),waitingPairs:waitingView(r,s),team:teamView(r,s,now),pending:s.pending,active:s.active||{},finished:s.finished||{},outcomes:s.outcomes||{},zones:s.zones||{},zone:s.captureZone||s.zones?.[r.host]||null,pairs:s.pairs,routes:s.routes,activeRoute:s.activeRoute??null,revision:s.revision,blocked:s.blocked,skipRequested:!!s.skipRequested,status:reasons.length||blocked?'invalid':full?'valid':'waiting',reasons:reasons.length?reasons:blocked?['Attesa dei nuovi incontri']:[],};}
+ const gate=r.soul.routeCapture;
+ return {version:12,...(gate?{routeCapture:{zone:gate.zone,serial:gate.serial,ready:r.players.every(x=>x.routeClient),current:s.ds?s.zones?.[r.host]:gate.hostZone??null}}:{}),wildEnabled:gate?!!gate.zone:wildEnabled(r,s),lostAttempts:s.lostAttempts||[],rerollRequired:s.rerollRequired||{},specialPending:specialView(s),specialCompatibility:specialCompatibility(r,s),specialAttempts:s.specialAttempts||[],eggs:s.eggs||{},failedAttempt,duplicateByPlayer:Object.fromEntries(players.map(p=>[p.id,!!(rules.duplicates&&s.active?.[p.id]&&used.has(s.active[p.id].species))])),waitingPairs:waitingView(r,s),team:teamView(r,s,now),pending:s.pending,active:s.active||{},finished:s.finished||{},outcomes:s.outcomes||{},zones:s.zones||{},zone:gate?(gate.zone??s.zones?.[r.host]??null):s.captureZone||s.zones?.[r.host]||null,pairs:s.pairs,routes:s.routes,activeRoute:s.activeRoute??null,revision:s.revision,blocked:s.blocked,skipRequested:!!s.skipRequested,status:reasons.length||blocked?'invalid':full?'valid':'waiting',reasons:reasons.length?reasons:blocked?['Attesa dei nuovi incontri']:[],};}
 function refreshRetries(r,s){
  if(r.capacity!==3||s.failedValid||!Object.values(s.pending).every(m=>m.kind==='wild'))return;
  const lost=resolveSlots(s,s.pending,obtainedSet(s),s.finished||{},id=>{
@@ -38,17 +40,20 @@ function refreshRetries(r,s){
  });
  s.failedValid=lost;s.blocked={};s.rerollRequired={...s.retry};
 }
-export function observeManual(r,p,value){const m=cleanEncounter(value);if(!m)return false;const s=state(r),revision=s.revision;if(shinyReserved(r,p.id,m.id)||ignoreWild(r,s,p.id,m))return s.revision!==revision;if(s.seen[p.id]===m.id)return false;s.seen[p.id]=m.id;s.pending[p.id]=m;delete s.blocked[p.id];if(m.kind==='wild'&&s.rerollRequired?.[p.id]&&s.rerollRequired[p.id]!==m.id)delete s.rerollRequired[p.id];s.revision++;
+export function observeManual(r,p,value){const m=cleanEncounter(value);if(!m)return false;if(r.soul.routeCapture&&m.kind==='wild')delete m.method;const s=state(r),revision=s.revision;if(shinyReserved(r,p.id,m.id)||ignoreWild(r,s,p.id,m))return s.revision!==revision;if(s.seen[p.id]===m.id)return false;s.seen[p.id]=m.id;s.pending[p.id]=m;delete s.blocked[p.id];if(m.kind==='wild'&&s.rerollRequired?.[p.id]&&s.rerollRequired[p.id]!==m.id)delete s.rerollRequired[p.id];s.revision++;
  if(r.capacity===3){refreshRetries(r,s);return true;}
  const v=manualView(r);if(m.kind!=='starter'&&r.config.rules.sharedReroll&&r.players.length===r.capacity&&r.players.every(x=>s.pending[x.id])&&!v.failedAttempt&&v.reasons.some(x=>x!=='Attesa dei nuovi incontri')&&!Object.keys(s.blocked).length&&!Object.keys(s.rerollRequired||{}).length){s.rerollRequired=Object.fromEntries(r.players.map(x=>[x.id,s.pending[x.id].id]));for(const x of r.players)s.blocked[x.id]=true;}
  return true;}
 export function observeManualState(r,p,value,now=Date.now()){
  const s=state(r),id=p.id; s.active??={};s.finished??={};s.zones??={};s.outcomes??={};s.rerollEligible??={};let changed=observeTeam(r,s,p,value);
  if(changed&&reconcileSpecies(s))changed=true;
- const z=cleanZone(value?.zone);if(z&&JSON.stringify(s.zones[id])!==JSON.stringify(z)){s.zones[id]=z;if(id===r.host&&!s.pending[id])s.captureZone=z;changed=true;}
+ const z=cleanZone(value?.zone);
+ if(r.soul.routeCapture&&id===r.host)r.soul.routeCapture.hostZone=z;
+ if(z&&JSON.stringify(s.zones[id])!==JSON.stringify(z)){s.zones[id]=z;if(id===r.host&&!s.pending[id])s.captureZone=z;changed=true;}
  let rawM=cleanEncounter(value?.active),rawEnd=cleanEncounter(value?.ended),result=value?.ended?.result;
  if(r.capacity===3&&rawM?.kind==='starter'&&s.pairs.some(q=>q.members[id]?.kind==='starter'))rawM=null;
  if(r.capacity===3&&s.pending[id]?.kind==='starter'&&s.finished[id]==='selected'&&rawM?.id!==s.pending[id].id)rawM=null;
+ if(r.soul.routeCapture)for(const m of [rawM,rawEnd])if(m?.kind==='wild')delete m.method;
  const marked=x=>!!x&&s.markedStatic?.[id]?.[x.id]===true;
  const manualSpecial=[...(Array.isArray(value?.specialEvents)?value.specialEvents:[])];
  if(marked(rawM))manualSpecial.push({...rawM,kind:'static',result:'active'});
@@ -79,6 +84,7 @@ export function observeManualState(r,p,value,now=Date.now()){
  if(end&&r.capacity===3&&s.pending[id]?.id===end.id)refreshRetries(r,s);
  if(end&&updateArchived(r,s,id,end,result,value.ended.identity,now))changed=true;
  if(archiveReady(r,s,now))changed=true;
+ if(moved(r,p,z))changed=true;
  if(r.fixedRules&&observeSpecial(r,s,p,{...value,specialEvents:manualSpecial.slice(-256)},cleanEncounter,now))changed=true;
  if(reconcileSpecies(s))changed=true;
  if(recordSharedFaint(r,s,now))changed=true;

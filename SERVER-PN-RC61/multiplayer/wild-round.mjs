@@ -75,7 +75,9 @@ function staticHint(q){
 }
 const known=e=>['grass','tallGrass','water','static'].includes(e?.terrainHint)?e.terrainHint:null;
 const roundMethod=q=>q?.method??Object.values(q?.slots||{}).map(v=>known(v.caught)||known(v)).find(Boolean)??null;
-const quota=(r,e)=>{const k=known(e);return k?!used(r,e.location,k):
+const quota=(r,e)=>{const k=known(e);
+ if(r.soul.routeCapture&&k!=='static')return !!e.location&&r.soul.routeCapture.zone?.id===e.location.id&&methods(r).some(x=>!used(r,e.location,x));
+ return k?!used(r,e.location,k):
  // Unknown legacy telemetry cannot spend a different unconsumed method
  // in a location where a regular attempt was already recorded.
  methods(r).every(k=>!used(r,e.location,k));};
@@ -126,11 +128,21 @@ function syncSpecies(s,id,team){
  return changed;
 }
 export function observeRound(r,p,team,added,enabled=true,now=Date.now()){
- const s=r.soul,c=team?.context,id=p.id;
+ const s=r.soul,id=p.id;let c=team?.context;
  if(!c)return false;
  let changed=skipDoubles(r,id,c,added);
  if(!s.ssFlow){if(changed)s.ssRevision=(s.ssRevision||0)+1;return changed;}
  if(enabled&&(p.shinyClient||s.shinyBonus)&&observeDsShiny(r,p,team,added,now))changed=true;
+ // Keep static evidence. The host chooses each ordinary method at confirmation.
+ if(s.routeCapture){
+  const ordinary=x=>{if(x&&x.terrainHint!=='static')delete x.terrainHint;};
+  c={...c,encounters:c.encounters?.map(e=>{const x={...e};ordinary(x);return x;})};
+  for(const x of added)if(x.kind==='caught')ordinary(x);
+  if(s.ssRound&&roundMethod(s.ssRound)!=='static'){
+   delete s.ssRound.method;
+   for(const v of Object.values(s.ssRound.slots)){ordinary(v);ordinary(v.caught);}
+  }
+ }
  let q=s.ssRound;if(clearExhausted(r,q)){q=null;changed=true;}
  if(c.encounters&&!s.ssAuto){s.ssAuto=true;changed=true}
  if(s.ssAuto&&syncSpecies(s,id,team))changed=true;
@@ -145,6 +157,7 @@ export function observeRound(r,p,team,added,enabled=true,now=Date.now()){
   if(shinyReserved(r,id,foe.id))continue;
   if(gen5(r)&&(e.doubleBattle||doubleSeen(r,id,foe.id)))continue;
   if(fresh(r,id,foe)){
+   if(s.routeCapture&&!quota(r,e)){rememberEncounter(s,id,e);changed=true;continue;}
    if(bindMethod(r)&&!q&&!known(e)&&!quota(r,e))continue;
    if(r.capacity!==3&&q&&!q.lossRequested&&roundMethod(q)!=='static'&&problem(r,q)&&q.slots[id]&&q.location.id===e.location.id&&(!bindMethod(r)||Object.values(q.slots).every(v=>v.loss||v.caught))){
     discardRound(r,q,problem(r,q));q=null;
