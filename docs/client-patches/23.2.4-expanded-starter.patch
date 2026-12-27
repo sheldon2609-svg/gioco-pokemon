@@ -1,0 +1,139 @@
+--- a/Sistema/expansion/shared-118.mjs
++++ b/Sistema/expansion/shared-118.mjs
+@@ -1,4 +1,4 @@
+ import {createHash,randomBytes} from 'node:crypto';
+-import {SHA} from './build-118.mjs';
++import {inspectRuntimeBuild} from './build-118.mjs';
+ const identity=x=>typeof x==='string'&&/^[a-f0-9]{16}$/.test(x);
+ const mon=m=>({identity:m.identity,species:m.species,primary:m.primary,secondary:m.secondary,level:m.level,hp:m.hp,maxHp:m.maxHp,egg:m.egg,shiny:m.shiny,details:{nature:m.effectiveNature,stats:m.stats,ability:m.abilityDetail,moves:Array.from({length:4},(_,i)=>m.moves[i]?{id:m.moves[i].id,name:m.moves[i].detail?.name,pp:m.moves[i].pp}:null)}});
+@@ -20,11 +20,35 @@
+  const pos=base.readUInt32LE(0xceba34+id*8+4)-0x08000000;let name='';if(pos>=0&&pos<base.length){for(const c of base.subarray(pos,pos+40)){if(c===255)break;if(c>=187&&c<=212)name+=String.fromCharCode(c-122);else if(c>=213&&c<=238)name+=String.fromCharCode(c-116);else if(c>=161&&c<=170)name+=String(c-161);else if(c===0)name+=' ';else if(c===174)name+='-';else {name='';break;}}}return {id,name:name.trim()||'Zona '+id};
+ }
+-export function createSharedExpanded(base,{allowStarter=true}={}){
+- let active=null,ended=null,seen=new Set(),starter=null,initialized=false,starterBattle=null,starterDone=!allowStarter;
+- function reset(){active=ended=null;seen=new Set();starter=null;initialized=false;starterBattle=null;starterDone=true;}
++// Exact 1.18 layout verified against the supplied ELF: gMain.callback2,
++// gTasks[16] (40 bytes/slot), task.data[0] is the highlighted starter index.
++// A positive menu callback and unique active starter task are both required.
++const STARTER_MENU=0x082183cd, STARTER_TASKS=new Set([0x08218345,0x082183a5,0x0821812d,0x08218109,0x08217f5d,0x08218045,0x08218431,0x08217fad]);
++export function expandedStarterCursor(iw,variant,build){
++ if(!Buffer.isBuffer(iw)||iw.length!==0x8000||iw.readUInt32LE(0x655c)!==STARTER_MENU)return null;
++ const tasks=[];for(let i=0;i<16;i++){const o=0x6ab8+i*40;if(iw[o+4]===1&&STARTER_TASKS.has(iw.readUInt32LE(o)))tasks.push(o);}
++ if(tasks.length!==1)return null;
++ const slot=iw.readInt16LE(tasks[0]+8);if(slot<0||slot>2)return null;
++ const internal=variant.readUInt16LE(build.starter+slot*2),rec=build.records.get(internal);if(!rec)return null;
++ return {slot,internal,species:rec.national,primary:rec.types[0],secondary:rec.types[1]??null,level:5};
++}
++export function createSharedExpanded(base,{allowStarter=true,variant=base,now=Date.now}={}){
++ const build=inspectRuntimeBuild(base);
++ // The caller has already rebuilt and verified the personal variant byte-for-byte.
++ if(!Buffer.isBuffer(variant)||variant.length!==base.length||!variant.subarray(0x218108,0x2187bc).equals(base.subarray(0x218108,0x2187bc)))throw Error('Menu starter Expanded non compatibile');
++ let active=null,ended=null,seen=new Set(),starter=null,cursor=null,starterBattle=null,starterDone=!allowStarter,cursorAt=0;
++ function reset(){active=ended=null;seen=new Set();starter=cursor=null;starterBattle=null;starterDone=true;cursorAt=0;}
+  function update(reading,ew,iw){
+   const zone=currentZone(ew,iw,base),team=reading.party.filter(m=>!m.egg).map(mon);
+-  if(!initialized)initialized=true;
+-  if(!starterDone&&!starter&&team.length===1){starterBattle=reading.battle?.id??null;const m=team[0];starter={...m,id:createHash('sha256').update('expanded-starter:'+m.identity).digest('hex').slice(0,32),kind:'starter',result:'selected',zone};}
++  const preview=!team.length&&!reading.battle?expandedStarterCursor(iw,variant,build):null;
++  if(preview){
++   if(!cursor||cursor.slot!==preview.slot||cursor.internal!==preview.internal)cursor={...preview,id:randomBytes(16).toString('hex'),kind:'starter',zone:null};
++   starterDone=false;cursorAt=now();return {zone,team,active:cursor,ended:null};
++  }
++  if(cursor&&!team.length&&!reading.battle){if(now()-cursorAt<4000)return {zone,team,active:cursor,ended:null};cursor=null;}
++  if(!starterDone&&!starter&&team.length===1){
++   starterBattle=reading.battle?.id??null;const m=team[0],actual=reading.party.find(x=>x.identity===m.identity);
++   const id=cursor&&cursor.internal===actual?.internal?cursor.id:createHash('sha256').update('expanded-starter:'+m.identity).digest('hex').slice(0,32);
++   starter={...m,id,kind:'starter',result:'selected',zone:null};cursor=null;
++  }
+   if(reading.battle?.kind==='wild'&&reading.battle.id!==starterBattle&&reading.opponents.length===1&&zone&&!active){starterDone=true;starter=null;const m=reading.opponents[0];active={...mon(m),id:randomBytes(16).toString('hex'),kind:'wild',zone,battleId:reading.battle.id};ended=null;}
+   for(const event of reading.events){
+--- a/Sistema/emulator/retro-bridge.mjs
++++ b/Sistema/emulator/retro-bridge.mjs
+@@ -232,5 +232,5 @@
+  if(run&&(run.sha!==sha||run.ended))throw Error('Run terminata o ROM non confermata');
+  const runSlot=run?.slot??null;
+- const saveDir=path.join(root,'data',nexus?'nexus-engine':'retro',sha,cfg.core,...((nexus&&code||soulSilverRoomScope(meta,code,bytes[0x1e])||platinumScope(meta,code)||blackRoom||black2)?['rooms',code,...runSuffix(runSlot)]:[]));await fs.mkdir(saveDir,{recursive:true});const rom=path.join(saveDir,'game.'+name.split('.').pop().toLowerCase());if(existsSync(rom)){if(createHash('sha256').update(await fs.readFile(rom)).digest('hex')!==sha)throw Error('ROM locale alterata');}else await atomic(rom,bytes);const playRom=ssCap?path.join(saveDir,'game-cap.nds'):rom;if(ssCap){const patched=standbyImage??(platinumScope(meta,code)?patchPlatinumRom(bytes,ssCap,levelCap??0):blackRoom?patchBlackRom(bytes,ssCap,levelCap??0,blackCandy):black2?patchBlack2Rom(bytes,ssCap,levelCap??0,blackCandy):patchPrivateRom(bytes,ssCap,levelCap??0));await atomic(playRom,patched);standbyImage=null;}const saveFile=path.join(saveDir,'battery.sav');const stateFile=path.join(saveDir,'latest.state');const dll=await fs.readFile(path.join(coreDir,cfg.lib)),{fingerprint,legacyFingerprints}=await checkpointIdentity({coreDir,dll,host,nexus});diag.write('core-identity',{dll:cfg.lib,sha256:createHash('sha256').update(dll).digest('hex')});const emergencyStore=createEmergencyStore({saveDir,sha,core:cfg.core,code,fingerprint,legacyFingerprints});const recovered=await emergencyStore.latest();if(!recovered.record&&recovered.invalid)throw Error('Stati di emergenza incompatibili o danneggiati: conserva i file e recupera un backup compatibile');const otherRecovery=existsSync(path.join(saveDir,'emergency'));const bootState=!otherRecovery&&existsSync(stateFile)?stateFile:null;const child=launch(path.join(coreDir,host),hostArgs({dir:coreDir,cfg,rom:playRom,saveDir,sram:existsSync(saveFile)?saveFile:null,state:ssCap?null:bootState}).concat(capReady&&!ssCap?['--level-cap',String(levelCap??0)]:[],rareCandy&&!ssCandy&&!ptRoom&&!blackCandy?['--rare-candy','1']:[]),{cwd:coreDir,stdio:['pipe','pipe','pipe'],windowsHide:true,shell:false});let finish;const done=new Promise(r=>finish=r);s={expanded,expandedShared:expandedBase?createSharedExpanded(expandedBase,{allowStarter:!recovered.record&&!bootState&&!existsSync(saveFile)}):null,expandedReading:null,expandedAt:0,expandedError:null,detailCatalog:createDetailCatalog(Buffer.isBuffer(bytes)?bytes:Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength)),run,runSlot,detector:createWhiteout(),nexus,blackRoom,black2,blackCandy,diag,firered,ssCap,ssCandy,ptCandy,ptCandyEnabled:ptRoom&&rareCandy,ssCandyJob:null,ssCapApplying:!!ssCap,soulSilver:soulSilverRoomScope(meta,code,bytes[0x1e]),revision:bytes[0x1e],capReady,capState:null,rareCandyReady:ptRoom&&!ssCap,lastPacket:Date.now(),lastStats:0,lastClient:0,manualWild:nexus&&code&&manualProfile(meta,bytes)?createManualWild():null,manualReading:null,teamTypes:nexus&&code&&manualProfile(meta,bytes)?teamTypes(meta,Buffer.from(bytes)):()=>null,starterCatalog:nexus&&code&&manualProfile(meta,bytes)?starterCatalog(meta,Buffer.from(bytes)):null,mapCatalog:nexus&&code&&manualProfile(meta,bytes)?mapCatalog(Buffer.from(bytes)):{},speed:1,koStatus:null,koJob:null,koDisabled:false,loading:false,id:randomBytes(20).toString('hex'),child,meta,cfg,code,sha,bossCatalog:meta.system==='GBA'&&compatibleRom(bytes)?emeraldBossCatalog(Buffer.from(bytes)):null,typesFor:!blackRoom&&!black2&&meta.system==='NDS'&&meta.code!=='IPGI'&&!platinumCode(meta.code)?gen5RomTypes(bytes):()=>null,locations:!blackRoom&&!black2&&meta.system==='NDS'&&meta.code!=='IPGI'&&!platinumCode(meta.code)?gen5RomLocations(bytes):null,locationState:{},captures:null,lastBoxRead:null,saveFile,stateFile,groupStore:code?createGroupStore({saveDir,sha,core:cfg.core,code,fingerprint,legacyFingerprints}):null,groupLock:null,groupJob:null,emergencyStore,emergencyStatus:recovered.record?{kind:recovered.record.kind,time:recovered.record.time,recovered:true,skipped:recovered.invalid}:null,emergencyJob:null,wait:new Map(),ram:Buffer.alloc(meta.system==='GBA'?0x40000:0x400000),iwram:meta.system==='GBA'?Buffer.alloc(0x8000):null,ewReady:false,iwReady:false,emerald:meta.system==='GBA'&&compatibleRom(bytes)?createEmeraldEncounters():null,crc:meta.system==='GBA'?crcHex(bytes):null,gbaEvents:createEventTracker(),gbaWild:createWildTracker(),events:[],frame:0,lastSample:0,snapshot:null,tracker:{},disk:Promise.resolve(),done,finish,closed:false,lastFrame:null,invalid:false};if(blackRoom||black2)s.blackLive=(black2?black2LiveFactory:blackLiveFactory)({code:meta.code,revision:s.revision,rom:bytes});if(platinumScope(meta,code))s.ptLive=createPlatinumLive({rom:bytes,code:meta.code,revision:s.revision,typesFor:platinumTypes(bytes),starterOverlay:platinumStarterOverlay(bytes)});if(s.soulSilver)s.ssLive=createSoulSilverLive({rom:bytes,code:meta.code,revision:s.revision,typesFor:soulSilverTypes(bytes),starterOverlay:soulSilverStarterOverlay(bytes)});s.captures=createCaptureTracker({hintFor:!blackRoom&&!black2&&meta.system==='NDS'&&!s.soulSilver&&!platinumCode(meta.code)?gen5EncounterHints(bytes,s.locations):()=>null});s.startedAt=Date.now();if(emeraldCap)s.capObserver=createCapObserver((event,details)=>diagnostic(s,event,details));current=s;diagnostic(s,'core-started',{recovery:!!recovered.record,legacyRecovery:!!recovered.record&&recovered.record.fingerprint!==fingerprint});let watchAt=Date.now();s.watchdog=setInterval(()=>{const t=Date.now();diagnostic(s,'health',{...watchState(s,t),loopLagMs:Math.max(0,t-watchAt-5000),actualSpeed:s.actualSpeed??null,
++ const saveDir=path.join(root,'data',nexus?'nexus-engine':'retro',sha,cfg.core,...((nexus&&code||soulSilverRoomScope(meta,code,bytes[0x1e])||platinumScope(meta,code)||blackRoom||black2)?['rooms',code,...runSuffix(runSlot)]:[]));await fs.mkdir(saveDir,{recursive:true});const rom=path.join(saveDir,'game.'+name.split('.').pop().toLowerCase());if(existsSync(rom)){if(createHash('sha256').update(await fs.readFile(rom)).digest('hex')!==sha)throw Error('ROM locale alterata');}else await atomic(rom,bytes);const playRom=ssCap?path.join(saveDir,'game-cap.nds'):rom;if(ssCap){const patched=standbyImage??(platinumScope(meta,code)?patchPlatinumRom(bytes,ssCap,levelCap??0):blackRoom?patchBlackRom(bytes,ssCap,levelCap??0,blackCandy):black2?patchBlack2Rom(bytes,ssCap,levelCap??0,blackCandy):patchPrivateRom(bytes,ssCap,levelCap??0));await atomic(playRom,patched);standbyImage=null;}const saveFile=path.join(saveDir,'battery.sav');const stateFile=path.join(saveDir,'latest.state');const dll=await fs.readFile(path.join(coreDir,cfg.lib)),{fingerprint,legacyFingerprints}=await checkpointIdentity({coreDir,dll,host,nexus});diag.write('core-identity',{dll:cfg.lib,sha256:createHash('sha256').update(dll).digest('hex')});const emergencyStore=createEmergencyStore({saveDir,sha,core:cfg.core,code,fingerprint,legacyFingerprints});const recovered=await emergencyStore.latest();if(!recovered.record&&recovered.invalid)throw Error('Stati di emergenza incompatibili o danneggiati: conserva i file e recupera un backup compatibile');const otherRecovery=existsSync(path.join(saveDir,'emergency'));const bootState=!otherRecovery&&existsSync(stateFile)?stateFile:null;const child=launch(path.join(coreDir,host),hostArgs({dir:coreDir,cfg,rom:playRom,saveDir,sram:existsSync(saveFile)?saveFile:null,state:ssCap?null:bootState}).concat(capReady&&!ssCap?['--level-cap',String(levelCap??0)]:[],rareCandy&&!ssCandy&&!ptRoom&&!blackCandy?['--rare-candy','1']:[]),{cwd:coreDir,stdio:['pipe','pipe','pipe'],windowsHide:true,shell:false});let finish;const done=new Promise(r=>finish=r);s={expanded,expandedShared:expandedBase?createSharedExpanded(expandedBase,{allowStarter:!recovered.record&&!bootState&&!existsSync(saveFile),variant:Buffer.from(bytes)}):null,expandedReading:null,expandedAt:0,expandedError:null,detailCatalog:createDetailCatalog(Buffer.isBuffer(bytes)?bytes:Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength)),run,runSlot,detector:createWhiteout(),nexus,blackRoom,black2,blackCandy,diag,firered,ssCap,ssCandy,ptCandy,ptCandyEnabled:ptRoom&&rareCandy,ssCandyJob:null,ssCapApplying:!!ssCap,soulSilver:soulSilverRoomScope(meta,code,bytes[0x1e]),revision:bytes[0x1e],capReady,capState:null,rareCandyReady:ptRoom&&!ssCap,lastPacket:Date.now(),lastStats:0,lastClient:0,manualWild:nexus&&code&&manualProfile(meta,bytes)?createManualWild():null,manualReading:null,teamTypes:nexus&&code&&manualProfile(meta,bytes)?teamTypes(meta,Buffer.from(bytes)):()=>null,starterCatalog:nexus&&code&&manualProfile(meta,bytes)?starterCatalog(meta,Buffer.from(bytes)):null,mapCatalog:nexus&&code&&manualProfile(meta,bytes)?mapCatalog(Buffer.from(bytes)):{},speed:1,koStatus:null,koJob:null,koDisabled:false,loading:false,id:randomBytes(20).toString('hex'),child,meta,cfg,code,sha,bossCatalog:meta.system==='GBA'&&compatibleRom(bytes)?emeraldBossCatalog(Buffer.from(bytes)):null,typesFor:!blackRoom&&!black2&&meta.system==='NDS'&&meta.code!=='IPGI'&&!platinumCode(meta.code)?gen5RomTypes(bytes):()=>null,locations:!blackRoom&&!black2&&meta.system==='NDS'&&meta.code!=='IPGI'&&!platinumCode(meta.code)?gen5RomLocations(bytes):null,locationState:{},captures:null,lastBoxRead:null,saveFile,stateFile,groupStore:code?createGroupStore({saveDir,sha,core:cfg.core,code,fingerprint,legacyFingerprints}):null,groupLock:null,groupJob:null,emergencyStore,emergencyStatus:recovered.record?{kind:recovered.record.kind,time:recovered.record.time,recovered:true,skipped:recovered.invalid}:null,emergencyJob:null,wait:new Map(),ram:Buffer.alloc(meta.system==='GBA'?0x40000:0x400000),iwram:meta.system==='GBA'?Buffer.alloc(0x8000):null,ewReady:false,iwReady:false,emerald:meta.system==='GBA'&&compatibleRom(bytes)?createEmeraldEncounters():null,crc:meta.system==='GBA'?crcHex(bytes):null,gbaEvents:createEventTracker(),gbaWild:createWildTracker(),events:[],frame:0,lastSample:0,snapshot:null,tracker:{},disk:Promise.resolve(),done,finish,closed:false,lastFrame:null,invalid:false};if(blackRoom||black2)s.blackLive=(black2?black2LiveFactory:blackLiveFactory)({code:meta.code,revision:s.revision,rom:bytes});if(platinumScope(meta,code))s.ptLive=createPlatinumLive({rom:bytes,code:meta.code,revision:s.revision,typesFor:platinumTypes(bytes),starterOverlay:platinumStarterOverlay(bytes)});if(s.soulSilver)s.ssLive=createSoulSilverLive({rom:bytes,code:meta.code,revision:s.revision,typesFor:soulSilverTypes(bytes),starterOverlay:soulSilverStarterOverlay(bytes)});s.captures=createCaptureTracker({hintFor:!blackRoom&&!black2&&meta.system==='NDS'&&!s.soulSilver&&!platinumCode(meta.code)?gen5EncounterHints(bytes,s.locations):()=>null});s.startedAt=Date.now();if(emeraldCap)s.capObserver=createCapObserver((event,details)=>diagnostic(s,event,details));current=s;diagnostic(s,'core-started',{recovery:!!recovered.record,legacyRecovery:!!recovered.record&&recovered.record.fingerprint!==fingerprint});let watchAt=Date.now();s.watchdog=setInterval(()=>{const t=Date.now();diagnostic(s,'health',{...watchState(s,t),loopLagMs:Math.max(0,t-watchAt-5000),actualSpeed:s.actualSpeed??null,
+    actualRatio:s.actualSpeed==null?null:s.actualSpeed/(s.nexus?100:1),
+    videoSkipped:s.skippedDisplays||0,pcmMuted:s.mutedPackets||0,backgroundFullPolls:s.backgroundFullPolls||0,backgroundFullSkipped:s.backgroundFullSkipped||0,coreSpeed:s.coreSpeed??1,
+--- a/Sistema/preview/app.js
++++ b/Sistema/preview/app.js
+@@ -2,9 +2,9 @@
+ Object.defineProperty(exports, "__esModule", { value: true });
+ exports.displayActiveEncounter = displayActiveEncounter;
+-// FIX20C.4: only the FireRed relay repeats the selected starter as an active
++// FireRed and Expanded repeat the selected starter as an active
+ // transport event. Keep that event for delivery, but never render it as a new choice.
+ function displayActiveEncounter(room, playerId) {
+     const t = room?.manualTracker, m = t?.active?.[playerId];
+-    if (!m || room?.config?.game !== 'Rosso Fuoco' || m.kind !== 'starter')
++    if (!m || (room?.config?.game !== 'Rosso Fuoco' && room?.config?.expandedProfile !== 'expanded-118-room-v1') || m.kind !== 'starter')
+         return m ?? null;
+     // A starter selection is already final for this player in this room/checkpoint.
+--- a/Sistema/src/starter-display.ts
++++ b/Sistema/src/starter-display.ts
+@@ -1,7 +1,7 @@
+-// FIX20C.4: only the FireRed relay repeats the selected starter as an active
++// FireRed and Expanded repeat the selected starter as an active
+ // transport event. Keep that event for delivery, but never render it as a new choice.
+ export function displayActiveEncounter(room:any,playerId:string){
+  const t=room?.manualTracker,m=t?.active?.[playerId];
+- if(!m||room?.config?.game!=='Rosso Fuoco'||m.kind!=='starter')return m??null;
++ if(!m||(room?.config?.game!=='Rosso Fuoco'&&room?.config?.expandedProfile!=='expanded-118-room-v1')||m.kind!=='starter')return m??null;
+  // A starter selection is already final for this player in this room/checkpoint.
+  // Do not compare species: an evolution can change the stored species.
+--- /dev/null
++++ b/Sistema/tests/nexus-234-expanded-starter.test.mjs
+@@ -0,0 +1,52 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import fs from 'node:fs/promises';
++import {readFileSync} from 'node:fs';
++import {inspectRuntimeBuild,SHA} from '../expansion/build-118.mjs';
++import {generateExpandedRun} from '../expansion/randomize-118.mjs';
++import {createSharedExpanded,expandedStarterCursor} from '../expansion/shared-118.mjs';
++import {expandedConfig,PROFILE} from '../expansion/room-118.mjs';
++import {createRelay} from '../multiplayer/relay.mjs';
++const src=readFileSync(new URL('../preview/app.js',import.meta.url),'utf8');
++const moduleSource=src.slice(src.indexOf("modules['./starter-display']=function"),src.indexOf("modules['./adventures']=function"));
++const modules={};new Function('modules',moduleSource)(modules);const {exports:out}={exports:{}};modules['./starter-display']({},out,()=>{});const display=out.displayActiveEncounter;
++const profile={game:'Smeraldo',expandedProfile:PROFILE};
++const state=(room,player='a')=>display(room,player);
++const m={id:'a'.repeat(32),kind:'starter',species:1025,primary:'fairy',level:5};
++test('UI: Expanded preview visible until chosen, hidden once selected/archived; classics untouched',()=>{
++ const room={config:profile,manualTracker:{active:{a:m},pending:{a:m},finished:{},pairs:[]}};
++ assert.equal(state(room),m);room.manualTracker.finished.a='selected';assert.equal(state(room),null);
++ room.manualTracker.pending={};room.manualTracker.finished={};room.manualTracker.waitingPairs=[{members:{a:m},finished:{a:'selected'}}];assert.equal(state(room),null);
++ room.manualTracker.waitingPairs=[];room.manualTracker.pairs=[{result:'caught',members:{a:{...m,species:1000}}}];assert.equal(state(room),null);
++ room.manualTracker.active.a={...m,kind:'wild'};assert.equal(state(room).kind,'wild');room.manualTracker.active.a=m;
++ assert.equal(state({...room,config:{game:'Smeraldo'}}),m);assert.equal(state({...room,config:{game:'Rosso Fuoco'}}),null);
++});
++const menu=(slot,task=0x0821812d,active=1)=>{const iw=Buffer.alloc(0x8000);iw.writeUInt32LE(0x082183cd,0x655c);const o=0x6ab8+7*40;iw.writeUInt32LE(task,o);iw[o+4]=active;iw.writeInt16LE(slot,o+8);return iw;};
++const ew=Buffer.alloc(0x40000),empty={party:[],opponents:[],battle:null,events:[]};
++const party=(record,n)=>({...record,species:record.national,internal:record.internal,primary:record.types[0],secondary:record.types[1]??null,identity:String(n).repeat(16),level:5,hp:20,maxHp:20,moves:[],stats:{},effectiveNature:0});
++if(process.env.NX_EXPANDED_ROM)test('real image and ELF-mapped task: randomized menu, cursor validation, grace and confirmed identity',async()=>{
++ const base=await fs.readFile(process.env.NX_EXPANDED_ROM),build=inspectRuntimeBuild(base),v=generateExpandedRun(base,{seed:'54321',starter:true,wild:false,legendary:true,regional:true}).bytes;
++ const rec=i=>build.records.get(v.readUInt16LE(build.starter+i*2));let clock=100;const a=createSharedExpanded(base,{variant:v,now:()=>clock});
++ for(let i=0;i<3;i++){const c=expandedStarterCursor(menu(i),v,build);assert.equal(c.internal,rec(i).internal);assert.equal(c.species,rec(i).national);assert.equal(c.primary,rec(i).types[0]);}
++ assert.notEqual(v.readUInt16LE(build.starter),base.readUInt16LE(build.starter));
++ const first=a.update(empty,ew,menu(0)).active;assert.equal(first.species,rec(0).national);assert.equal(a.update(empty,ew,menu(0)).active.id,first.id);
++ const second=a.update(empty,ew,menu(1)).active;assert.notEqual(first.id,second.id);assert.equal(a.update(empty,ew,menu(1,0x08218431)).active.id,second.id);
++ const bad=menu(0);bad.writeUInt32LE(0,0x655c);assert.equal(expandedStarterCursor(bad,v,build),null);assert.equal(expandedStarterCursor(menu(3),v,build),null);assert.equal(expandedStarterCursor(menu(0,0x0821812d,0),v,build),null);
++ const duplicate=menu(0);duplicate.writeUInt32LE(0x0821812d,0x6ab8);duplicate[0x6ab8+4]=1;assert.equal(expandedStarterCursor(duplicate,v,build),null);
++ clock+=2000;assert.equal(a.update(empty,ew,bad).active.id,second.id);const picked=a.update({...empty,party:[party(rec(1),1)]},ew,bad);assert.equal(picked.ended.id,second.id);assert.equal(picked.ended.result,'selected');assert.equal(picked.ended.identity,'1'.repeat(16));
++ const b=createSharedExpanded(base,{variant:v,allowStarter:false,now:()=>clock});assert.equal(b.update({...empty,party:[party(rec(2),2)]},ew,bad).active,null);const preview=b.update(empty,ew,menu(2)).active;clock+=4001;assert.equal(b.update(empty,ew,bad).active,null);assert.notEqual(b.update({...empty,party:[party(rec(2),2)]},ew,bad).ended.id,preview.id);
++});
++if(process.env.NX_EXPANDED_ROM)test('two client samples through existing relay: cursor moves, selected pair once, repeated packets hidden',async()=>{
++ const base=await fs.readFile(process.env.NX_EXPANDED_ROM),build=inspectRuntimeBuild(base),engineHash='a'.repeat(64),opts={starter:true,wild:false,legendary:true,regional:true};
++ const relay=createRelay({expandedRoomTrial:true}),h=relay.execute('create',{pending:true,manualTracker:true,wildTracking:true,protocol:'rc12',engineHash,name:'A',capacity:2,rules:{sharedFaint:true,onePerRoute:true,duplicates:true,typeClause:true}}),code=h.room.code,g=relay.execute('join',{code,name:'B',protocol:'rc12',engineHash});const players=[h,g],call=(i,op,extra={})=>relay.execute(op,{code,token:players[i].token,...extra});const caps={runClient:1,sharedTracker226:1,shinyClient:1};for(let i=0;i<2;i++)call(i,'sync',caps);
++ call(0,'expanded',{game:'Smeraldo',enabled:true});call(0,'configure',{config:expandedConfig(opts,engineHash)});
++ const adapters=[],variants=[],hashes=[];
++ for(let i=0;i<2;i++){let room=call(i,'sync',caps).room;if(!room.generationId)room=call(i,'reseed',{engineHash}).room;const v=generateExpandedRun(base,{...opts,seed:room.playerSeed});variants.push(v.bytes);hashes.push(v.sha);adapters.push(createSharedExpanded(base,{variant:v.bytes}));call(i,'ready',{sha:v.sha,baseSha:SHA,crc:null,seed:room.playerSeed,presetHash:room.config.presetHash,engineHash,generationId:room.generationId,fingerprint:room.config.fingerprint,expandedProfile:PROFILE});}
++ call(0,'start');const choices=variants.map(v=>[0,1,2].map(j=>build.records.get(v.readUInt16LE(build.starter+j*2))));let slots;for(let i=0;i<3;i++)for(let j=0;j<3;j++)if(choices[0][i].national!==choices[1][j].national&&choices[0][i].types[0]!==choices[1][j].types[0])slots=[i,j];assert.ok(slots);
++ const push=(i,x)=>call(i,'sync',{...caps,manualConnected:true,manualState:{...x,romSha:hashes[i]}}).room;
++ for(let i=0;i<2;i++){push(i,adapters[i].update(empty,ew,menu((slots[i]+1)%3)));const r=push(i,adapters[i].update(empty,ew,menu(slots[i])));assert.equal(display(r,r.me).species,choices[i][slots[i]].national);}
++ const selected=adapters.map((a,i)=>a.update({...empty,party:[party(choices[i][slots[i]],i+1)]},ew,Buffer.alloc(0x8000)));
++ const r1=push(0,selected[0]);assert.equal(display(r1,h.room.me),null);assert.ok(display(r1,g.room.me));
++ const r2=push(1,selected[1]);assert.equal(r2.manualTracker.pairs.length,1);assert.equal(r2.manualTracker.pairs[0].result,'caught');assert.equal(Object.keys(r2.manualTracker.pending).length,0);
++ for(let j=0;j<5;j++)for(let i=0;i<2;i++){const r=push(i,selected[i]);assert.equal(r.manualTracker.pairs.length,1);assert.equal(Object.keys(r.manualTracker.pending).length,0);assert.equal(display(r,h.room.me),null);assert.equal(display(r,g.room.me),null);}
++});
