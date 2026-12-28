@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {cleanTeam} from './manual-team.mjs';
 import {cleanPartnerTeam} from './partner-live.mjs';
 import {expandedConfig,PROFILE as EXPANDED_PROFILE} from './expanded-room-profile.mjs';
-const release='23.8-expanded';
+const release='23.9-expanded';
 const expandedRoomTrial=process.env.POKENEXUS_EXPANDED_TRIAL==='1';
 // Validate both wire projections before declaring readiness.
 const detailProbe={nature:3,stats:{attack:12,defense:13,spAttack:14,spDefense:15,speed:16},ability:{id:42,description:'Effetto di prova.'},moves:[{id:33,pp:10,maxPp:35},null,null,null]};
