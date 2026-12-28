@@ -160,7 +160,24 @@ export function createRelay({file=null,now=Date.now,maxRooms=64,accessKey=null,r
  function save(){if(!file)return;writeRooms(file,[...rooms.values()].map(r=>({...r,players:r.players.map(p=>({...p,last:null,snapshot:null,capStatus:null,checkpointReady:false}))})));}
  function member(name){if(!str(name,24))fail('Inserisci un soprannome da 1 a 24 caratteri');const token=hex(32);return {token,p:{id:hex(8),auth:hash(token),name:name.trim(),ready:null,last:now(),snapshot:null}};}
  function visibleTeam(r,x){const t=liveTeams.get(r.code+':'+x.id);if(!t||restoreLocked(r)||x.last===null||now()-x.last>=8000||t.epoch!==(r.checkpoints?.restore?.id??null))return null;const age=Math.max(0,now()-t.at)+t.team.sampleAge;if(age>=PARTNER_LIVE_TTL)return null;return {version:1,age,party:t.team.party,...(dsTracker(r)&&t.team.context?{context:t.team.context}:{})};}
- function resumeLobbyView(r,p){return {waiting:r.resumeWaiting===true||!!r.suspended,visit:p.resumeVisit??null,ready:r.players.filter(x=>x.resumeLobby===true&&x.last!==null&&now()-x.last<8000&&x.ready).length};}
+ function resumeCapabilities(r,cap,candy){
+  const game=r.config.game;
+  if(!cap&&!candy)return true;
+  return r.players.every(x=>{
+   if(!x.ready||!checked(r,x)||candy&&!x.rareCandyClient)return false;
+   
+   switch(game){
+    case 'Smeraldo': return true;
+    case 'Rosso Fuoco': return (!cap||x.fireRedManualCapClient===1)&&(!candy||x.fireRedRareCandyClient===true);
+    case 'SoulSilver': return x.soulSilverCapClient===1&&x.ready.ssCapProfile===ssCapId&&(!candy||x.soulSilverCandyClient===1&&x.ready.ssCandyProfile===ssCandyId);
+    case 'Platino': return (!cap||x.platinumCapClient===true)&&(!candy||x.platinumCandyClient===true);
+    case 'Nero': return x.blackCapClient===true&&x.ready.blackCapProfile==='black-irbi-exp-v1'&&(!candy||x.blackCandyClient===true&&x.ready.blackCandyProfile==='black-irbi-candy-v1');
+    case 'Nero 2': return x.black2CapClient===true&&x.ready.black2CapProfile==='black2-irei-exp-v1'&&(!candy||x.black2CandyClient===true&&x.ready.black2CandyProfile==='black2-irei-candy-v1');
+    default:return false;
+   }
+  });
+ }
+ function resumeLobbyView(r,p){return {options:r.fixedRules&&r.started?1:0,revision:r.resumeRevision??0,waiting:r.resumeWaiting===true||!!r.suspended,visit:p.resumeVisit??null,ready:r.players.filter(x=>x.resumeLobby===true&&x.last!==null&&now()-x.last<8000&&x.ready).length};}
  function view(r,p){return {resumeLobby:resumeLobbyView(r,p),...runView(r),...(r.fixedRules?{allowSharedPrimary:r.allowSharedPrimary??!!r.started}:{}),...(p.shinyClient?{shinyClause:1,shinyBonus:shinyView(r,now())}:{}),soulSilverCap:1,soulSilverRareCandy:1,soulSilverTracker:1,...(dsTracker(r)?{...roundView(r),ssRecords:r.soul.ssRecords??{},ssPairs:(r.soul.ssPairs??[]).map(q=>({...q,fainted:ssPairFaints(r,q)})),ssFainted:r.soul.ssFainted??{},ssWildEnabled:r.soul.routeCapture?!!r.soul.routeCapture.zone:ssWildEnabled(r)}:{}),soulSilverRandom:1,soulSilverTrial:1,platinumBoot:1,blackBoot:1,black2Boot:1,black2Tracker:1,black2LevelCap:1,black2RareCandy:1,blackTracker:1,blackLevelCap:1,blackRareCandy:1,platinumRareCandy:1,classicSoulLink:1,...(r.config.game==='Rosso Fuoco'?{fireRedManualCap:1,fireRedRareCandy:1}:{}),rareCandySupported:1,rareCandyEnabled:r.rareCandyEnabled===true,partnerLive:1,levelCapManual:1,levelCapLive:1,suspendSupported:1,suspended:r.suspended??null,levelCap:levelCapView(r),...(dsTracker(r)&&r.started&&r.players.length===r.capacity&&r.players.every(x=>x.sharedTracker226)?{sharedTracker226:1}:{}),manualTrackerSupported:12,fixedRules:r.fixedRules===true,...(dsTracker(r)&&p.sharedTracker226?{manualTracker:dsView(r,visibleTeam,ssWildEnabled(r),now())}:r.manualTracker?{manualTracker:manualView(r,now())}:{}),...(r.recoveryRequired?{recoveryRequired:true}:{}),...(r.emeraldAuto===true?{emeraldAutoCaptures:1}:{}),code:r.code,configured:!r.pendingConfig,editableRules:r.editableRules===true,host:r.host,me:p.id,capacity:r.capacity,config:r.config,started:r.started,rom:independent(r)||classic(r)?p.ready?.sha??null:r.rom,...(classic(r)?{baseRom:r.baseRom}:{}),...(independent(r)?{playerSeed:p.seed,baseRom:r.baseRom??null,...(strict(r)?{generationId:p.generationId??null}:{})}:{}),players:r.players.map(x=>({id:x.id,name:x.name,...(black2Boot(r)?{black2CapReady:x.black2CapClient===true&&x.ready?.black2CapProfile==='black2-irei-exp-v1',black2CandyReady:x.black2CandyClient===true&&x.ready?.black2CandyProfile==='black2-irei-candy-v1'}:{}),...(blackBoot(r)?{blackCapReady:x.blackCapClient===true&&x.ready?.blackCapProfile==='black-irbi-exp-v1',blackCandyReady:x.blackCandyClient===true&&x.ready?.blackCandyProfile==='black-irbi-candy-v1'}:{}),...(ssTrial(r)?{soulSilverCapReady:x.soulSilverCapClient===1&&x.ready?.ssCapProfile===ssCapId,soulSilverCandyReady:x.soulSilverCandyClient===1&&x.ready?.ssCandyProfile===ssCandyId&&x.ready?.ssCapProfile===ssCapId}:{}),...(r.config.game==='Rosso Fuoco'?{fireRedManualCapReady:x.fireRedManualCapClient===1&&Number.isFinite(x.fireRedManualCapAt)&&now()-x.fireRedManualCapAt<8000&&x.last!==null&&now()-x.last<8000}:{}),capStatus:x.capStatus&&x.last!==null&&now()-x.last<8000&&now()-x.capStatus.at<8000?{ready:x.capStatus.ready,limit:x.capStatus.limit,pending:x.capStatus.pending,version:x.capStatus.version}:null,manualConnected:x.manualConnected===true&&x.last!==null&&now()-x.last<8000,online:x.last!==null&&now()-x.last<8000,ready:strict(r)?checked(r,x):!!x.ready,...(strict(r)?{checks:{engine:x.engineHash===r.config.engineHash,original:x.ready?.baseSha===r.baseRom,preset:checked(r,x),personal:checked(r,x)&&(classic(r)||!r.players.some(y=>y!==x&&y.ready?.sha===x.ready.sha))}}:{}),romMatches:!!x.ready&&(independent(r)?x.ready.baseSha===r.baseRom:(!r.rom||x.ready.sha===r.rom)),snapshotAge:x.snapshot&&x.last!==null?Math.max(0,now()-x.last):null,snapshot:x.last!==null&&now()-x.last<8000?x.snapshot:null,teamLive:visibleTeam(r,x)})),events:r.events,soul:soulView(r,now(),p.id),checkpoints:{...checkpointView(r),restoreSupported:true,restore:restoreView(r,p)}};}
  function executeCore(op,d){
   if(!d||typeof d!=='object')fail('Richiesta non valida');
@@ -212,7 +229,7 @@ export function createRelay({file=null,now=Date.now,maxRooms=64,accessKey=null,r
    const next=structuredClone(r),member=next.players.find(x=>x.id===p.id);
    runCommand(next,member,d,now());
    if(d.command==='change-game')for(const x of next.players)assignSeed(next,x);
-   if(next.runId!==r.runId){delete next.resumeWaiting;for(const x of next.players){delete x.resumeVisit;x.resumeLobby=false;}}
+   if(next.runId!==r.runId){delete next.resumeWaiting;delete next.resumeRevision;for(const x of next.players){delete x.resumeVisit;x.resumeLobby=false;}}
    rooms.set(r.code,next);
    try{save();}catch(e){rooms.set(r.code,r);throw e;}
    if(next.runId!==r.runId){
@@ -259,17 +276,34 @@ export function createRelay({file=null,now=Date.now,maxRooms=64,accessKey=null,r
     return {room:view(r,p)};
    }
   }
+  if(op==='checkpoint'&&d.command==='resume-options'){
+   if(p.id!==r.host)fail('Solo l’host può modificare la ripresa',403);
+   if(!r.fixedRules||!r.started||!r.resumeWaiting||r.defeat||r.pendingConfig||r.checkpoints?.pending||!p.resumeVisit||p.resumeVisit!==d.visit||r.runId!==d.runId||resumeLobbyView(r,p).ready!==r.capacity)fail('Attendi tutti in lobby con le console chiuse',409);
+   if(d.revision!==(r.resumeRevision??0))fail('Opzioni aggiornate, riprova',409);
+   if(!['levelCap','rareCandy'].includes(d.option)||typeof d.enabled!=='boolean')fail('Opzione non valida',400);
+   const next=structuredClone(r),host=next.players.find(x=>x.id===p.id);
+   if(d.option==='levelCap'){
+    if(d.enabled?(!Number.isInteger(d.limit)||d.limit<1||d.limit>100):d.limit!==null)fail('Inserisci un livello intero da 1 a 100',400);
+    next.soul.manualLevelCap={enabled:d.enabled,limit:d.limit,revision:levelCapView(r).revision+1};
+   }else next.rareCandyEnabled=d.enabled;
+   if(d.enabled&&!resumeCapabilities(next,d.option==='levelCap',d.option==='rareCandy'))fail('Verifica ROM e versioni di tutti i giocatori',409);
+   next.resumeRevision=(r.resumeRevision??0)+1;
+   rooms.set(r.code,next);try{save();}catch(e){rooms.set(r.code,r);throw e;}return {room:view(next,host)};
+  }
+  if(r.resumeWaiting&&['tracker','rules','expanded','configure','ready','start','reseed','soul'].includes(op)&&p.resumeLobby)fail('Impostazioni bloccate durante la ripresa',409);
   if(op==='checkpoint'&&d.command==='resume-request'&&r.resumeWaiting){
    if(p.id!==r.host)fail('Solo l’host può riaprire l’avventura',403);
    if(r.players.length!==r.capacity||!r.players.every(x=>x.resumeLobby===true&&x.last!==null&&now()-x.last<8000&&x.ready))fail('Attendi tutti gli allenatori nella lobby, con le console chiuse',409);
    if(r.checkpoints?.pending)fail('Attendi la conclusione del checkpoint',409);
+   if(r.resumeRevision&&!resumeCapabilities(r,levelCapView(r).enabled,r.rareCandyEnabled===true))fail('Verifica ROM e versioni di tutti i giocatori',409);
    // All consoles are closed. Re-arm even a previously released or interrupted restore
    // using the same verified checkpoint; never regenerate a cartridge.
    const next=structuredClone(r),host=next.players.find(x=>x.id===p.id);
    const selected=next.suspended??(restoreLocked(next)?next.checkpoints.restore.checkpoint:null);
    const item=selected?next.checkpoints?.history?.find(x=>x.id===selected):next.checkpoints?.history?.at(-1);
    if(selected&&!item)fail('Checkpoint di gruppo non disponibile',409);
-   if(item){delete next.checkpoints.restore;restoreCommand(next,host,{command:'restore-request',id:item.id},now());next.recoveryRequired=true;}
+   if(item){delete next.checkpoints.restore;restoreCommand(next,host,{command:'restore-request',id:item.id},now());next.recoveryRequired=true;
+    if(next.resumeRevision)next.checkpoints.restore.lobbyCap=structuredClone(next.soul.manualLevelCap??{enabled:false,limit:null,revision:0});}
    else if(next.recoveryRequired||next.suspended||restoreLocked(next))fail('Checkpoint di gruppo non disponibile',409);
    delete next.resumeWaiting;delete next.suspended;
    for(const x of next.players){x.resumeLobby=false;x.checkpointReady=false;x.restoreReady=null;}
@@ -414,7 +448,10 @@ export function createRelay({file=null,now=Date.now,maxRooms=64,accessKey=null,r
    if(checkpointTick(r,p,d,now()))save();
    return {room:view(r,p)};
   }
-  if(op==='checkpoint'){if(r.recoveryRequired&&d.command==='restore-cancel')fail('Il recupero richiede il checkpoint di tutti i giocatori',409);if(typeof d.command==='string'&&d.command.startsWith('restore-')){restoreCommand(r,p,d,now());if(d.command==='restore-release'){delete r.recoveryRequired;
+  if(op==='checkpoint'){if(r.recoveryRequired&&d.command==='restore-cancel')fail('Il recupero richiede il checkpoint di tutti i giocatori',409);if(typeof d.command==='string'&&d.command.startsWith('restore-')){restoreCommand(r,p,d,now());if(d.command==='restore-release'){
+    const choice=r.checkpoints.restore.lobbyCap;
+    if(choice){r.soul.manualLevelCap=choice;delete r.checkpoints.restore.lobbyCap;}
+    delete r.recoveryRequired;
     if(r.capacity===3)for(const x of r.players){liveTeams.delete(r.code+':'+x.id);x.manualConnected=false;x.capStatus=null;}for(const k of bossSamples.keys())if(k.startsWith(r.code+':'))bossSamples.delete(k);}}else checkpointCommand(r,p,d,now());save();return {room:view(r,p)};}
   if(op==='soul'){if(restoreLocked(r))fail('Registro bloccato durante il ripristino',409);soulCommand(r,p,d,now());save();return {room:view(r,p)};}
   if(op==='reseed'){if(black2Boot(r)&&!p.black2BootClient)fail('Nero 2: aggiorna il client',409);if(blackBoot(r)&&!p.blackBootClient)fail('Aggiorna il client per Nero',409);if(ssRandom(r)&&!p.soulSilverRandomClient)fail('Aggiorna il client per SoulSilver randomizzato',409);if(!independent(r)||r.started||p.ready)fail('Non puoi rigenerare il seed di questa ROM');if(strict(r)){if(d.engineHash!==r.config.engineHash||p.engineHash!==r.config.engineHash)fail('Versione del motore diversa');p.generationId=hex(16);}assignSeed(r,p);p.last=now();save();return {room:view(r,p)};}
