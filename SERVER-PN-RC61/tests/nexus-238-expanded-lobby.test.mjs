@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRelay} from '../multiplayer/relay.mjs';
+import {expandedConfig,PROFILE} from '../multiplayer/expanded-room-profile.mjs';
+test('Expanded relay HTTP: host-only resume with candy and cap intact, recovery capsule and personal checkpoint',async t=>{
+ const H='a'.repeat(64),key='b'.repeat(64),recoveryKey='c'.repeat(64);
+ const relay=createRelay({expandedRoomTrial:true,accessKey:key,recoveryKey});
+ await new Promise(r=>relay.server.listen(0,'127.0.0.1',r));t.after(()=>{relay.server.closeAllConnections();relay.server.close()});
+ let url='http://127.0.0.1:'+relay.server.address().port+'/v1';
+ const request=async(op,data)=>{const res=await fetch(url,{method:'POST',headers:{'content-type':'application/json','x-pokenexus-relay':'1','x-pokenexus-access':key},body:JSON.stringify({op,data})});const j=await res.json();if(!res.ok)throw Error(j.error);return j;};
+ const h=await request('create',{pending:true,manualTracker:true,wildTracking:true,protocol:'rc12',engineHash:H,name:'H',capacity:2,rules:{sharedFaint:true,onePerRoute:true,duplicates:true,typeClause:true}});
+ const code=h.room.code,g=await request('join',{code,name:'G',protocol:'rc12',engineHash:H});
+ const caps={runClient:1,sharedTracker226:1,routeClient:1,expandedCapClient:1,expandedCandyClient:1,rareCandyClient:1,recoveryClient:1};
+ const call=(i,op,extra={})=>request(op,{code,token:[h,g][i].token,...caps,...extra});
+ const cp=(i,command,data={})=>call(i,'checkpoint',{command,...data});
+ await call(0,'sync');await call(1,'sync');await call(0,'expanded',{game:'Smeraldo',enabled:true});await call(0,'configure',{config:expandedConfig({starter:true,wild:true},H)});
+ const shas=['d'.repeat(64),'e'.repeat(64)],proof=i=>({sha:shas[i],digest:String(i+1).repeat(64)});
+ for(let i=0;i<2;i++){let r=(await call(i,'sync')).room;if(!r.generationId)r=(await call(i,'reseed',{engineHash:H})).room;
+ await call(i,'ready',{sha:shas[i],crc:null,baseSha:r.baseRom,engineHash:H,seed:r.playerSeed,presetHash:r.config.presetHash,generationId:r.generationId,fingerprint:r.config.fingerprint,expandedProfile:PROFILE});}
+ await call(0,'tracker',{action:'levelCap',enabled:true,limit:10,revision:0});
+ await call(0,'tracker',{action:'rareCandy',enabled:true});
+ const started=(await call(0,'start')).room;
+ for(const i of [0,1])await call(i,'sync',{consoleOpen:true,checkpointReady:true});
+ const id=(await cp(0,'request')).room.checkpoints.pending.id;
+ await cp(0,'ack',{id,...proof(0)});const saved=await cp(1,'ack',{id,...proof(1)});
+ assert.ok(saved.recoveryCapsule?.capsule);
+ // Recreate relay from user-side recovery token, simulating a lost room.
+ const other=createRelay({expandedRoomTrial:true,accessKey:key,recoveryKey});
+ await new Promise(r=>other.server.listen(0,'127.0.0.1',r));t.after(()=>{other.server.closeAllConnections();other.server.close()});
+ url='http://127.0.0.1:'+other.server.address().port+'/v1';
+ await request('recover',{code,token:h.token,capsule:saved.recoveryCapsule.capsule});
+ const visit=i=>String(i+1).repeat(32);
+ const first=(await call(1,'sync',{consoleOpen:false,resumeVisit:visit(1)})).room;assert.equal(first.resumeLobby.waiting,true);
+ await assert.rejects(cp(1,'resume-request'),/Solo l’host/);
+ await assert.rejects(cp(0,'resume-request'),/Attendi tutti/);
+ await call(0,'sync',{consoleOpen:false,resumeVisit:visit(0)});
+ const reopened=(await cp(0,'resume-request')).room;
+ assert.equal(reopened.resumeLobby.waiting,false);assert.equal(reopened.checkpoints.restore.checkpoint,id);assert.equal(reopened.runId,started.runId);assert.equal(reopened.rom,shas[0]);assert.equal(reopened.rareCandyEnabled,true);assert.equal(reopened.levelCap.limit,10);
+ const tx=reopened.checkpoints.restore.id;
+ for(const i of [0,1])assert.equal((await call(i,'sync',{consoleOpen:false,resumeVisit:visit(i)})).room.rom,shas[i]);
+ for(const command of ['restore-prepared','restore-applied'])for(const i of [0,1])await cp(i,command,{id:tx,...proof(i)});
+ for(const i of [0,1])await call(i,'sync',{consoleOpen:true,restoreReady:tx});
+ const done=(await cp(0,'restore-release',{id:tx})).room;assert.equal(done.checkpoints.restore.phase,'released');assert.equal(done.rareCandyEnabled,true);assert.equal(done.levelCap.limit,10);
+});
