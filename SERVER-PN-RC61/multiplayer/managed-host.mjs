@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {cleanTeam} from './manual-team.mjs';
 import {cleanPartnerTeam} from './partner-live.mjs';
-const release='23.5-expanded';
+const release='23.6-expanded';
 const expandedRoomTrial=process.env.POKENEXUS_EXPANDED_TRIAL==='1';
 // Validate both wire projections before declaring readiness.
 const detailProbe={nature:3,stats:{attack:12,defense:13,spAttack:14,spDefense:15,speed:16},ability:{id:42,description:'Effetto di prova.'},moves:[{id:33,pp:10,maxPp:35},null,null,null]};
@@ -235,7 +235,7 @@ let ready=false;
 server.on('request',(req,res)=>{
  if(req.method==='GET'&&req.url==='/healthz'){
   res.writeHead(ready?200:503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
-  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,routeCapture233:ready?1:0,expandedRoomTrial:ready&&expandedRoomTrial?1:0,expandedRandomizer235:ready&&expandedRoomTrial?1:0,expandedRandomizer234:ready&&expandedRoomTrial?1:0,monDetails:ready?1:0,monNature:ready?1:0,trio:ready?1:0,sharedPrimary:ready?1:0,shinyClause:ready?1:0,black2Pending227:ready?1:0,sharedTracker226:ready?1:0,blackTracker225:ready?1:0,blackTracker224:ready?1:0,blackTracker223:ready?1:0,dsTracker221:ready?1:0,runProtocol:ready?1:0,black2RareCandy:ready?1:0,wildRound:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
+  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,routeCapture233:ready?1:0,expandedRoomTrial:ready&&expandedRoomTrial?1:0,expandedLevelCap236:ready&&expandedRoomTrial?1:0,expandedRandomizer235:ready&&expandedRoomTrial?1:0,expandedRandomizer234:ready&&expandedRoomTrial?1:0,monDetails:ready?1:0,monNature:ready?1:0,trio:ready?1:0,sharedPrimary:ready?1:0,shinyClause:ready?1:0,black2Pending227:ready?1:0,sharedTracker226:ready?1:0,blackTracker225:ready?1:0,blackTracker224:ready?1:0,blackTracker223:ready?1:0,dsTracker221:ready?1:0,runProtocol:ready?1:0,black2RareCandy:ready?1:0,wildRound:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
  }
  return handle(req,res);
 });
@@ -244,7 +244,7 @@ server.listen(port,host,async()=>{
   // Exercise the real authenticated HTTP route on the bound instance.
   const response=await fetch('http://127.0.0.1:'+port+'/v1',{method:'POST',headers:{'Content-Type':'application/json','x-pokenexus-relay':'1','x-pokenexus-access':key},body:JSON.stringify({op:'ping',data:{}}),signal:AbortSignal.timeout(5000)});
   const pong=await response.json();
-  if((expandedRoomTrial&&(pong.expandedRoomTrial!==1||pong.expandedRandomizer234!==1||pong.expandedRandomizer235!==1))||!response.ok||pong.service!=='pokenexus-relay'||pong.protocol!=='rc12'||pong.routeCapture233!==1||pong.trio!==1||pong.shinyClause!==1||pong.sharedTracker226!==1||pong.blackTracker225!==1||pong.dsTracker221!==1||pong.runProtocol!==1||pong.black2RareCandy!==1)throw Error('Nero 2: verifica HTTP relay fallita');
+  if((expandedRoomTrial&&(pong.expandedRoomTrial!==1||pong.expandedRandomizer234!==1||pong.expandedRandomizer235!==1||pong.expandedLevelCap236!==1))||!response.ok||pong.service!=='pokenexus-relay'||pong.protocol!=='rc12'||pong.routeCapture233!==1||pong.trio!==1||pong.shinyClause!==1||pong.sharedTracker226!==1||pong.blackTracker225!==1||pong.dsTracker221!==1||pong.runProtocol!==1||pong.black2RareCandy!==1)throw Error('Nero 2: verifica HTTP relay fallita');
   ready=true;
   console.log('PokéNexus private relay ready on '+host+':'+port+' | '+release+' | monDetails=1 GBA/DS PASS | monNature=1 GBA/DS PASS | trio=1 six games PASS | black2RareCandy=1 | wildRound=1 | classic/randomized candy and capture self-tests PASS | Game Over + Restart Run PASS | DS tracker 22.1 + Nero/Nero 2 22.5 double skip PASS | four DS shared trackers 22.6 PASS | IREI 22.7 pending PASS | sharedPrimary 22.10 PASS | Shiny Clause 22.9 6/6 PASS | relay sha256='+relayHash);
  }catch(e){console.error('PokéNexus relay readiness failed: '+e.message);process.exit(1);}
