@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {cleanTeam} from './manual-team.mjs';
 import {cleanPartnerTeam} from './partner-live.mjs';
-const release='23.3';
+const release='23.8-classic';
 // Validate both wire projections before declaring readiness.
 const detailProbe={nature:3,stats:{attack:12,defense:13,spAttack:14,spDefense:15,speed:16},ability:{id:42,description:'Effetto di prova.'},moves:[{id:33,pp:10,maxPp:35},null,null,null]};
 const gbaProbe=cleanTeam([{identity:'a'.repeat(16),species:25,primary:'electric',level:5,hp:10,maxHp:12,details:detailProbe}]);
