@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {cleanTeam} from './manual-team.mjs';
 import {cleanPartnerTeam} from './partner-live.mjs';
 import {expandedConfig,PROFILE as EXPANDED_PROFILE} from './expanded-room-profile.mjs';
-const release='24.7-expanded';
+const release='25.3-expanded';
 const expandedRoomTrial=process.env.POKENEXUS_EXPANDED_TRIAL==='1';
 // Validate both wire projections before declaring readiness.
 const detailProbe={nature:3,stats:{attack:12,defense:13,spAttack:14,spDefense:15,speed:16},ability:{id:42,description:'Effetto di prova.'},moves:[{id:33,pp:10,maxPp:35},null,null,null]};
@@ -249,7 +249,7 @@ let ready=false;
 server.on('request',(req,res)=>{
  if(req.method==='GET'&&req.url==='/healthz'){
   res.writeHead(ready?200:503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
-  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,routeCapture233:ready?1:0,expandedTrio247:ready&&expandedRoomTrial?1:0,expandedRoomTrial:ready&&expandedRoomTrial?1:0,expandedLevelCap236:ready&&expandedRoomTrial?1:0,expandedRareCandy237:ready&&expandedRoomTrial?1:0,expandedCandyLobbyTest:ready&&expandedRoomTrial?'passed':'not enabled',expandedRandomizer235:ready&&expandedRoomTrial?1:0,expandedRandomizer234:ready&&expandedRoomTrial?1:0,monDetails:ready?1:0,monNature:ready?1:0,trio:ready?1:0,sharedPrimary:ready?1:0,shinyClause:ready?1:0,black2Pending227:ready?1:0,sharedTracker226:ready?1:0,blackTracker225:ready?1:0,blackTracker224:ready?1:0,blackTracker223:ready?1:0,dsTracker221:ready?1:0,runProtocol:ready?1:0,black2RareCandy:ready?1:0,wildRound:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
+  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,frlg253:ready&&expandedRoomTrial?1:0,routeCapture233:ready?1:0,expandedTrio247:ready&&expandedRoomTrial?1:0,expandedRoomTrial:ready&&expandedRoomTrial?1:0,expandedLevelCap236:ready&&expandedRoomTrial?1:0,expandedRareCandy237:ready&&expandedRoomTrial?1:0,expandedCandyLobbyTest:ready&&expandedRoomTrial?'passed':'not enabled',expandedRandomizer235:ready&&expandedRoomTrial?1:0,expandedRandomizer234:ready&&expandedRoomTrial?1:0,monDetails:ready?1:0,monNature:ready?1:0,trio:ready?1:0,sharedPrimary:ready?1:0,shinyClause:ready?1:0,black2Pending227:ready?1:0,sharedTracker226:ready?1:0,blackTracker225:ready?1:0,blackTracker224:ready?1:0,blackTracker223:ready?1:0,dsTracker221:ready?1:0,runProtocol:ready?1:0,black2RareCandy:ready?1:0,wildRound:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
  }
  return handle(req,res);
 });

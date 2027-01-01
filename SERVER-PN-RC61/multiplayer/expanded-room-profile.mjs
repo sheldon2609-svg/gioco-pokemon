@@ -1,3 +1,4 @@
+const FRLG_SHA='3e66dd77cb1afa6d676f05a2f4914ccef2ea1cc5e7da4db67ae7f0cc835ab04d';
 const SHA='583d23dd3a6d11f49e4d0506eefc61115c411e271c89fd74041a46c3cb507496';
 import {normalizeRunPreset} from './expanded-options-118.mjs';
 export {normalizeRunPreset};
@@ -15,6 +16,7 @@ export function decodeRoomOptions(encoded){
  if(encodeRoomOptions(opts)!==encoded)throw Error('Preset Expanded non canonico');
  return opts;
 }
-export function expandedConfig(opts,engineHash){
- return {game:'Smeraldo',engine:'expansion',expandedProfile:PROFILE,protocol:'rc12',seedMode:'independent',baseSha:SHA,engineHash,presetName:'Expanded.json',preset:encodeRoomOptions(opts)};
+export function expandedConfig(opts,engineHash,game='Smeraldo'){
+ if(!['Smeraldo','Rosso Fuoco'].includes(game)||game==='Rosso Fuoco'&&opts?.v!==3)throw Error('Profilo Expanded non valido');
+ return {game,engine:'expansion',expandedProfile:PROFILE,protocol:'rc12',seedMode:'independent',baseSha:game==='Rosso Fuoco'?FRLG_SHA:SHA,engineHash,presetName:'Expanded.json',preset:encodeRoomOptions(opts)};
 }
