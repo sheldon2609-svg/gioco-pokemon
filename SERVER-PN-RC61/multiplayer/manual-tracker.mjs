@@ -46,13 +46,23 @@ export function observeManual(r,p,value){const m=cleanEncounter(value,r.config.e
  const v=manualView(r);if(m.kind!=='starter'&&r.config.rules.sharedReroll&&r.players.length===r.capacity&&r.players.every(x=>s.pending[x.id])&&!v.failedAttempt&&v.reasons.some(x=>x!=='Attesa dei nuovi incontri')&&!Object.keys(s.blocked).length&&!Object.keys(s.rerollRequired||{}).length){s.rerollRequired=Object.fromEntries(r.players.map(x=>[x.id,s.pending[x.id].id]));for(const x of r.players)s.blocked[x.id]=true;}
  return true;}
 export function observeManualState(r,p,value,now=Date.now()){
- const s=state(r),id=p.id; s.active??={};s.finished??={};s.zones??={};s.outcomes??={};s.rerollEligible??={};let changed=observeTeam(r,s,p,value);
+ const s=state(r),id=p.id;
+ const frlg=r.config.game==='Rosso Fuoco'&&r.config.expandedProfile==='expanded-118-room-v1';
+ // Expanded FRLG may publish a previous terminal outcome and a new cursor
+ // in the same poll. Resolve the old encounter before considering the new one.
+ if(frlg&&value?.ended?.id&&value?.active?.id&&value.ended.id!==value.active.id&&terminal(value.ended.result)){
+  const a=observeManualState(r,p,{...value,active:null},now);
+  const b=observeManualState(r,p,{...value,ended:null},now);
+  return a||b;
+ }
+ s.active??={};s.finished??={};s.zones??={};s.outcomes??={};s.rerollEligible??={};let changed=observeTeam(r,s,p,value);
  if(changed&&reconcileSpecies(s))changed=true;
  const z=cleanZone(value?.zone);
  if(r.soul.routeCapture&&id===r.host)r.soul.routeCapture.hostZone=z;
  if(z&&JSON.stringify(s.zones[id])!==JSON.stringify(z)){s.zones[id]=z;if(id===r.host&&!s.pending[id])s.captureZone=z;changed=true;}
  let rawM=cleanEncounter(value?.active,s.expanded),rawEnd=cleanEncounter(value?.ended,s.expanded),result=value?.ended?.result;
- if(r.capacity===3&&rawM?.kind==='starter'&&s.pairs.some(q=>q.members[id]?.kind==='starter'))rawM=null;
+ if((r.capacity===3||frlg)&&rawM?.kind==='starter'&&s.pairs.some(q=>q.members[id]?.kind==='starter'))rawM=null;
+ if(frlg&&rawM?.kind==='wild'&&[...s.pairs,...(s.lostAttempts||[])].some(q=>q.members[id]?.id===rawM.id))rawM=null;
  if(r.capacity===3&&s.pending[id]?.kind==='starter'&&s.finished[id]==='selected'&&rawM?.id!==s.pending[id].id)rawM=null;
  if(r.soul.routeCapture)for(const m of [rawM,rawEnd])if(m?.kind==='wild')delete m.method;
  const marked=x=>!!x&&s.markedStatic?.[id]?.[x.id]===true;
@@ -61,11 +71,12 @@ export function observeManualState(r,p,value,now=Date.now()){
  if(marked(rawEnd))manualSpecial.push({...rawEnd,kind:'static',result,identity:value.ended.identity});
  const rev=s.revision;const oldDiscard=s.discarded?.[id]?.[rawEnd?.id];
  if(observeShiny(r,p,marked(rawM)||value?.active?.kind!=='wild'?null:rawM,rawEnd?.kind==='wild'&&{...rawEnd,result,identity:value.ended.identity},now))changed=true;
- const ignoredEnd=shinyReserved(r,id,rawEnd?.id)||ignoreWild(r,s,id,rawEnd,result,value?.ended?.identity);
+ const knownFrlgEnd=frlg&&rawEnd?.kind==='wild'&&(s.pending[id]?.id===rawEnd.id||(s.waitingPairs||[]).some(q=>q.members[id]?.id===rawEnd.id));
+ const ignoredEnd=shinyReserved(r,id,rawEnd?.id)||(!knownFrlgEnd&&ignoreWild(r,s,id,rawEnd,result,value?.ended?.identity));
  // Short fights at high speed can fall entirely between two relay polls.
  // Reconstruct only a validated missing side, never a new standalone round.
  if(r.fixedRules&&!ignoredEnd&&!marked(rawEnd)&&rawEnd?.kind==='wild'&&terminal(result)&&
-    !s.pending[id]&&s.seen[id]!==rawEnd.id&&Object.values(s.pending).some(m=>m.kind==='wild')&&
+    !s.pending[id]&&s.seen[id]!==rawEnd.id&&(Object.values(s.pending).some(m=>m.kind==='wild')||frlg&&!!r.soul.routeCapture?.zone&&r.soul.routeCapture.zone.id===rawEnd.zone?.id)&&
     ![...s.pairs,...(s.waitingPairs||[]),...(s.lostAttempts||[])].some(q=>q.members[id]?.id===rawEnd.id)){
   changed=observeManual(r,p,rawEnd)||changed;
  }
@@ -85,6 +96,7 @@ export function observeManualState(r,p,value,now=Date.now()){
  if(end&&r.capacity===3&&s.pending[id]?.id===end.id)refreshRetries(r,s);
  if(end&&updateArchived(r,s,id,end,result,value.ended.identity,now))changed=true;
  if(archiveReady(r,s,now))changed=true;
+ if(frlg)for(const peer of r.players){const a=s.active[peer.id];if(a?.kind==='starter'&&s.pairs.some(q=>q.members[peer.id]?.kind==='starter')){delete s.active[peer.id];changed=true;}}
  if(moved(r,p,z))changed=true;
  if(r.fixedRules&&observeSpecial(r,s,p,{...value,specialEvents:manualSpecial.slice(-256)},v=>cleanEncounter(v,s.expanded),now))changed=true;
  if(reconcileSpecies(s))changed=true;
