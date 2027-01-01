@@ -9,7 +9,7 @@ export function roomOptions(value){
  if(normalized.seed!=='0')throw Error('Il seed è assegnato dalla lobby');
  const {seed,...opts}=normalized;return opts;
 }
-export function encodeRoomOptions(value){return Buffer.from(JSON.stringify(roomOptions(value))).toString('base64');}
+export function encodeRoomOptions(value){const opts=roomOptions(value);if(opts.trainerBossExtra===0)delete opts.trainerBossExtra;return Buffer.from(JSON.stringify(opts)).toString('base64');}
 export function decodeRoomOptions(encoded){
  if(typeof encoded!=='string'||encoded.length>8192)throw Error('Preset Expanded non valido');
  const opts=roomOptions(JSON.parse(Buffer.from(encoded,'base64').toString('utf8')));
