@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {cleanTeam} from './manual-team.mjs';
 import {cleanPartnerTeam} from './partner-live.mjs';
 import {expandedConfig,PROFILE as EXPANDED_PROFILE} from './expanded-room-profile.mjs';
-const release='25.3-expanded';
+const release='25.6-expanded';
 const expandedRoomTrial=process.env.POKENEXUS_EXPANDED_TRIAL==='1';
 // Validate both wire projections before declaring readiness.
 const detailProbe={nature:3,stats:{attack:12,defense:13,spAttack:14,spDefense:15,speed:16},ability:{id:42,description:'Effetto di prova.'},moves:[{id:33,pp:10,maxPp:35},null,null,null]};
@@ -88,18 +88,18 @@ function verifyBlack2Candy(){
 }
 verifyBlack2Candy();
 // Test exactly the deployed Expanded lobby and old-client fence in isolated memory.
-function verifyExpandedCandy(size){
- const H='a'.repeat(64),r=createRelay({expandedRoomTrial:true}),caps={trioClient:1,expandedTrio247:1,shinyClient:1,runClient:1,sharedTracker226:1,routeClient:1,expandedCapClient:1,expandedCandyClient:1,rareCandyClient:1};
+function verifyExpandedCandy(size,game='Smeraldo'){
+ const H='a'.repeat(64),r=createRelay({expandedRoomTrial:true}),caps={trioClient:1,expandedTrio247:1,frlg253:1,frlgCap254:1,frlgTrio256:1,shinyClient:1,runClient:1,sharedTracker226:1,routeClient:1,expandedCapClient:1,expandedCandyClient:1,rareCandyClient:1};
  const h=r.execute('create',{pending:true,manualTracker:true,wildTracking:true,protocol:'rc12',engineHash:H,name:'Health host',capacity:size,trioClient:1,rules:{sharedFaint:true,onePerRoute:true,duplicates:true,typeClause:true}}),code=h.room.code,members=[h];
  for(let i=1;i<size;i++)members.push(r.execute('join',{code,name:'Health guest '+i,protocol:'rc12',engineHash:H,...caps}));
  const call=(i,op,data={})=>r.execute(op,{code,token:members[i].token,...caps,...data});
- for(let i=0;i<size;i++)call(i,'sync');call(0,'expanded',{game:'Smeraldo',enabled:true});call(0,'configure',{config:expandedConfig({starter:true,wild:true},H)});
+ for(let i=0;i<size;i++)call(i,'sync');call(0,'expanded',{game,enabled:true});call(0,'configure',{config:expandedConfig(game==='Rosso Fuoco'?{v:3,starter:true,wild:true}:{starter:true,wild:true},H,game)});
  for(let i=0;i<size;i++){let v=call(i,'sync').room;if(!v.generationId)v=call(i,'reseed',{engineHash:H}).room;call(i,'ready',{sha:'cde'[i].repeat(64),crc:null,baseSha:v.baseRom,engineHash:H,seed:v.playerSeed,presetHash:v.config.presetHash,generationId:v.generationId,fingerprint:v.config.fingerprint,expandedProfile:EXPANDED_PROFILE});}
  if(call(0,'tracker',{action:'rareCandy',enabled:true}).room.rareCandyEnabled!==true||call(size-1,'sync').room.rareCandyEnabled!==true)throw Error('Expanded candy lobby test');
- call(size-1,'sync',{expandedCandyClient:0});let blocked=false;try{call(0,'start');}catch(e){blocked=/23.7/.test(e.message);}if(!blocked)throw Error('Expanded candy old-client fence');
+ call(size-1,'sync',game==='Rosso Fuoco'?{frlgCap254:0}:{expandedCandyClient:0});let blocked=false;try{call(0,'start');}catch(e){blocked=game==='Rosso Fuoco'?/25.4/.test(e.message):/23.7/.test(e.message);}if(!blocked)throw Error('Expanded candy old-client fence');
  call(size-1,'sync');const started=call(0,'start').room;if(!started.started||started.players.length!==size||started.rareCandyEnabled!==true)throw Error('Expanded candy boot test');
 }
-if(expandedRoomTrial){verifyExpandedCandy(2);verifyExpandedCandy(3);}
+if(expandedRoomTrial){verifyExpandedCandy(2);verifyExpandedCandy(3);verifyExpandedCandy(3,'Rosso Fuoco');}
 // Exercise the new Nero wire format in isolated rooms before readiness.
 function verifyBlack225(game){
  const H='a'.repeat(64),B='b'.repeat(64),protocol='rc12';
@@ -249,7 +249,7 @@ let ready=false;
 server.on('request',(req,res)=>{
  if(req.method==='GET'&&req.url==='/healthz'){
   res.writeHead(ready?200:503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
-  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,frlg253:ready&&expandedRoomTrial?1:0,routeCapture233:ready?1:0,expandedTrio247:ready&&expandedRoomTrial?1:0,expandedRoomTrial:ready&&expandedRoomTrial?1:0,expandedLevelCap236:ready&&expandedRoomTrial?1:0,expandedRareCandy237:ready&&expandedRoomTrial?1:0,expandedCandyLobbyTest:ready&&expandedRoomTrial?'passed':'not enabled',expandedRandomizer235:ready&&expandedRoomTrial?1:0,expandedRandomizer234:ready&&expandedRoomTrial?1:0,monDetails:ready?1:0,monNature:ready?1:0,trio:ready?1:0,sharedPrimary:ready?1:0,shinyClause:ready?1:0,black2Pending227:ready?1:0,sharedTracker226:ready?1:0,blackTracker225:ready?1:0,blackTracker224:ready?1:0,blackTracker223:ready?1:0,dsTracker221:ready?1:0,runProtocol:ready?1:0,black2RareCandy:ready?1:0,wildRound:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
+  return res.end(JSON.stringify({service:'pokenexus-relay',release,ready,frlg253:ready&&expandedRoomTrial?1:0,frlgTrio256:ready&&expandedRoomTrial?1:0,routeCapture233:ready?1:0,expandedTrio247:ready&&expandedRoomTrial?1:0,expandedRoomTrial:ready&&expandedRoomTrial?1:0,expandedLevelCap236:ready&&expandedRoomTrial?1:0,expandedRareCandy237:ready&&expandedRoomTrial?1:0,expandedCandyLobbyTest:ready&&expandedRoomTrial?'passed':'not enabled',expandedRandomizer235:ready&&expandedRoomTrial?1:0,expandedRandomizer234:ready&&expandedRoomTrial?1:0,monDetails:ready?1:0,monNature:ready?1:0,trio:ready?1:0,sharedPrimary:ready?1:0,shinyClause:ready?1:0,black2Pending227:ready?1:0,sharedTracker226:ready?1:0,blackTracker225:ready?1:0,blackTracker224:ready?1:0,blackTracker223:ready?1:0,dsTracker221:ready?1:0,runProtocol:ready?1:0,black2RareCandy:ready?1:0,wildRound:ready?1:0,candyLobbyTest:ready?'passed':'starting'}));
  }
  return handle(req,res);
 });
@@ -258,7 +258,7 @@ server.listen(port,host,async()=>{
   // Exercise the real authenticated HTTP route on the bound instance.
   const response=await fetch('http://127.0.0.1:'+port+'/v1',{method:'POST',headers:{'Content-Type':'application/json','x-pokenexus-relay':'1','x-pokenexus-access':key},body:JSON.stringify({op:'ping',data:{}}),signal:AbortSignal.timeout(5000)});
   const pong=await response.json();
-  if((expandedRoomTrial&&(pong.expandedRoomTrial!==1||pong.expandedTrio247!==1||pong.expandedRandomizer234!==1||pong.expandedRandomizer235!==1||pong.expandedLevelCap236!==1||pong.expandedRareCandy237!==1))||!response.ok||pong.service!=='pokenexus-relay'||pong.protocol!=='rc12'||pong.routeCapture233!==1||pong.trio!==1||pong.shinyClause!==1||pong.sharedTracker226!==1||pong.blackTracker225!==1||pong.dsTracker221!==1||pong.runProtocol!==1||pong.black2RareCandy!==1)throw Error('Nero 2: verifica HTTP relay fallita');
+  if((expandedRoomTrial&&(pong.expandedRoomTrial!==1||pong.frlgTrio256!==1||pong.expandedTrio247!==1||pong.expandedRandomizer234!==1||pong.expandedRandomizer235!==1||pong.expandedLevelCap236!==1||pong.expandedRareCandy237!==1))||!response.ok||pong.service!=='pokenexus-relay'||pong.protocol!=='rc12'||pong.routeCapture233!==1||pong.trio!==1||pong.shinyClause!==1||pong.sharedTracker226!==1||pong.blackTracker225!==1||pong.dsTracker221!==1||pong.runProtocol!==1||pong.black2RareCandy!==1)throw Error('Nero 2: verifica HTTP relay fallita');
   ready=true;
   console.log('PokéNexus private relay ready on '+host+':'+port+' | '+release+' | monDetails=1 GBA/DS PASS | monNature=1 GBA/DS PASS | trio=1 six games PASS | black2RareCandy=1 | wildRound=1 | classic/randomized candy and capture self-tests PASS | Game Over + Restart Run PASS | DS tracker 22.1 + Nero/Nero 2 22.5 double skip PASS | four DS shared trackers 22.6 PASS | IREI 22.7 pending PASS | sharedPrimary 22.10 PASS | Shiny Clause 22.9 6/6 PASS | relay sha256='+relayHash);
  }catch(e){console.error('PokéNexus relay readiness failed: '+e.message);process.exit(1);}
