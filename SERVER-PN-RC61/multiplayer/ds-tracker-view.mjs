@@ -4,7 +4,7 @@ import {closeRoute} from './route-capture.mjs';
 import {randomBytes} from 'node:crypto';
 import {manualView,manualCommand} from './manual-tracker.mjs';
 import {pairReasons,failed,terminal} from './manual-confirmations.mjs';
-import {updateTeamOrder} from './manual-team.mjs';
+import {updateTeamOrder,formFields} from './manual-team.mjs';
 
 const fail=message=>{throw Object.assign(Error(message),{status:409})};
 const fields=(ids,get)=>Object.fromEntries(ids.map(id=>[id,get(id)]));
@@ -139,7 +139,7 @@ export function dsCommand(r,p,d,now,visible,enabled){
   const ids=Object.keys(members),method=repair?(s.pairs.length===1&&r.players.every(x=>s.teams[x.id]?.length===1)?'starter':'repair'):entry.specialKind||d.method;
   const owned=fields(ids,id=>{
    const m=members[id];
-   return {id:m.identity||m.id,species:m.species,types:[m.primary,m.secondary].filter(Boolean),
+   return {id:m.identity||m.id,species:m.species,types:[m.primary,m.secondary].filter(Boolean),...(r.hgTracker264===true?{...formFields(m),...(Number.isInteger(m.form)?{form:m.form}:{})}:{}),
     kind:method==='starter'?'starter':method==='egg'?'hatched':method==='gift'?'obtained':'caught',location:m.zone??null};
   });
   const location=repair?null:members[r.host]?.zone||Object.values(members)[0]?.zone;
